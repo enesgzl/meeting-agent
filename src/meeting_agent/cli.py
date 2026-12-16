@@ -274,6 +274,113 @@ def process(
     _print_timings(timings.as_dict())
 
 
+def _audio_backend():
+    from meeting_agent.audio.devices import AudioDeviceError, PyAudioBackend
+
+    try:
+        return PyAudioBackend()
+    except AudioDeviceError as exc:
+        console.print(f"[red]{escape(t('record.no_device', error=str(exc)))}[/]")
+        raise typer.Exit(4) from exc
+
+
+@app.command()
+def devices() -> None:
+    """List WASAPI input and loopback devices."""
+    backend = _audio_backend()
+    try:
+        table = Table(title=t("record.devices"))
+        for col in ("index", "name", "rate", "channels", "loopback"):
+            table.add_column(col)
+        for d in backend.list_devices():
+            table.add_row(
+                str(d.index), escape(d.name), str(d.rate), str(d.channels), str(d.loopback)
+            )
+        console.print(table)
+    finally:
+        backend.close()
+
+
+@app.command()
+def record(
+    ctx: typer.Context,
+    duration: float | None = typer.Option(None, help="Stop after N seconds (default: Ctrl+C)"),
+    mic: str | None = typer.Option(None, help="Microphone name substring"),
+    loopback: str | None = typer.Option(None, help="Output device name substring"),
+) -> None:
+    """Record microphone + system audio into crash-safe 16 kHz segments."""
+    import time
+
+    from rich.live import Live
+    from rich.panel import Panel
+
+    from meeting_agent.audio.devices import AudioDeviceError
+    from meeting_agent.audio.recorder import Recorder
+    from meeting_agent.schemas import format_ts
+
+    settings = _settings(ctx)
+    if mic:
+        settings.audio.mic_device = mic
+    if loopback:
+        settings.audio.loopback_device = loopback
+    backend = _audio_backend()
+    counts = {"mic": 0, "system": 0}
+    rec = Recorder(
+        settings, backend, on_segment=lambda ch, info: counts.__setitem__(ch, counts[ch] + 1)
+    )
+    try:
+        try:
+            meta = rec.start()
+        except AudioDeviceError as exc:
+            console.print(f"[red]{escape(t('record.no_device', error=str(exc)))}[/]")
+            raise typer.Exit(4) from exc
+        console.print(
+            Panel(
+                f"[bold]{escape(t('recording.started'))}[/]\n\n"
+                + escape(
+                    t(
+                        "record.using",
+                        mic=meta.channels["mic"].device,
+                        system=meta.channels["system"].device,
+                    )
+                )
+                + f"\n{escape(str(rec.session_dir))}\n\n{t('record.hint')}",
+                border_style="red",
+            )
+        )
+        try:
+            with Live(console=console, refresh_per_second=2) as live:
+                while duration is None or rec.elapsed() < duration:
+                    live.update(
+                        "[red]●[/] "
+                        + t(
+                            "record.status",
+                            elapsed=format_ts(rec.elapsed()),
+                            mic=counts["mic"],
+                            system=counts["system"],
+                        )
+                    )
+                    time.sleep(0.25)
+        except KeyboardInterrupt:
+            pass
+        meta = rec.stop()
+    finally:
+        backend.close()
+    console.print(t("recording.stopped"))
+    if meta.channels["system"].first_data_offset is None:
+        console.print(f"[yellow]{escape(t('record.silent_system'))}[/]")
+    console.print(t("record.saved", path=str(rec.session_dir)))
+
+
+@app.command()
+def recover(session_dir: Path = typer.Argument(..., help="Session directory")) -> None:
+    """Repair a session left behind by a crash (fix/rename unfinished segments)."""
+    from meeting_agent.audio.recorder import recover_session
+
+    meta = recover_session(session_dir)
+    console.print(t("record.recovered", path=str(session_dir), duration=meta.duration))
+
+
 @app.command()
 def benchmark(
     ctx: typer.Context,

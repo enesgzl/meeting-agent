@@ -61,6 +61,16 @@ MESSAGES: dict[str, dict[str, str]] = {
         "analyze.saved": "Kaydedildi: {path}",
         "analyze.ollama_down": "Ollama'ya ulaşılamıyor ({url}). `ollama serve` çalışıyor mu?",
         "analyze.bad_input": "Desteklenmeyen transkript dosyası: {path} (.json veya .txt)",
+        "record.devices": "Ses cihazları (WASAPI)",
+        "record.using": "Mikrofon: {mic}\nSistem sesi: {system}",
+        "record.hint": "Durdurmak için Ctrl+C.",
+        "record.status": "KAYIT {elapsed} · segment: mikrofon {mic}, sistem {system}",
+        "record.saved": "Oturum kaydedildi: {path}",
+        "record.silent_system": (
+            "Not: sistem sesinden hiç ses gelmedi (toplantı sesi hoparlörden çalmadı mı?)."
+        ),
+        "record.recovered": "Oturum kurtarıldı: {path} ({duration:.1f} sn ses)",
+        "record.no_device": "Ses cihazı hatası: {error}",
     },
     "en": {
         "speaker.me": "Me",
@@ -110,6 +120,16 @@ MESSAGES: dict[str, dict[str, str]] = {
         "analyze.saved": "Saved: {path}",
         "analyze.ollama_down": "Cannot reach Ollama ({url}). Is `ollama serve` running?",
         "analyze.bad_input": "Unsupported transcript file: {path} (.json or .txt)",
+        "record.devices": "Audio devices (WASAPI)",
+        "record.using": "Microphone: {mic}\nSystem audio: {system}",
+        "record.hint": "Press Ctrl+C to stop.",
+        "record.status": "REC {elapsed} · segments: mic {mic}, system {system}",
+        "record.saved": "Session saved: {path}",
+        "record.silent_system": (
+            "Note: no system audio was captured (was the meeting audio playing on speakers?)."
+        ),
+        "record.recovered": "Session recovered: {path} ({duration:.1f} s of audio)",
+        "record.no_device": "Audio device error: {error}",
     },
 }
 

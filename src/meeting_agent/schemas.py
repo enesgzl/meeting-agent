@@ -185,3 +185,38 @@ class MeetingAnalysis(BaseModel):
     model: str | None = None
     language: str = "tr"
     cache_key: str | None = None
+
+
+# ---------------------------------------------------------------------------
+# Recording sessions
+# ---------------------------------------------------------------------------
+
+
+class AudioSegmentInfo(BaseModel):
+    index: int
+    file: str  # relative to the session directory
+    start: float  # seconds on the session clock
+    duration: float
+    peak: float = 0.0  # max |sample| in [0, 1]; ~0 means silence
+
+
+class ChannelInfo(BaseModel):
+    name: str  # "mic" | "system"
+    speaker: str  # label used in transcripts, e.g. "Ben" / "Diğerleri"
+    device: str
+    native_rate: int
+    native_channels: int
+    first_data_offset: float | None = None  # session seconds when first real audio arrived
+    padded_seconds: float = 0.0  # silence inserted to keep the channel on the session clock
+    segments: list[AudioSegmentInfo] = Field(default_factory=list)
+
+
+class SessionMeta(BaseModel):
+    id: str
+    created: str  # ISO-8601 local time when recording started
+    sample_rate: int = 16000
+    segment_seconds: float = 30.0
+    status: str = "recording"  # recording | stopped | recovered
+    stopped: str | None = None
+    duration: float = 0.0
+    channels: dict[str, ChannelInfo] = Field(default_factory=dict)
