@@ -75,6 +75,42 @@ MESSAGES: dict[str, dict[str, str]] = {
         "record.live": "yazıya dökülen: {done}, sırada: {pending}",
         "record.ready": "Durdurduktan {seconds:.1f} sn sonra transkript hazır.",
         "session.transcribed": "{fresh} segment şimdi yazıya döküldü; transkript: {path}",
+        "ui.title": "🎙️ Toplantı Asistanı (çevrimdışı)",
+        "ui.settings": "Ayarlar",
+        "ui.language": "Arayüz dili",
+        "ui.whisper_model": "Whisper modeli",
+        "ui.llm_model": "LLM modeli (Ollama)",
+        "ui.privacy": (
+            "🔒 Her şey bu bilgisayarda kalır. Veriler: {path}. Tek ağ bağlantısı yerel "
+            "Ollama'ya (localhost)."
+        ),
+        "ui.tab_record": "Kayıt",
+        "ui.tab_file": "Ses dosyası",
+        "ui.tab_sessions": "Oturumlar",
+        "ui.record_intro": (
+            "Mikrofon ('Ben') ve bilgisayarın sesi ('Diğerleri') ayrı kanallar olarak "
+            "kaydedilir; kayıt sürerken yazıya dökülür, durdurunca özet çıkarılır. "
+            "Hoparlör yerine kulaklık kullanmak transkripti iyileştirir."
+        ),
+        "ui.consent": "Toplantıdaki herkes kayda onay verdi (KVKK: açık rıza).",
+        "ui.start": "⏺ Kaydı başlat",
+        "ui.stop": "⏹ Durdur ve özetle",
+        "ui.elapsed": "Süre",
+        "ui.segments": "Segment (mik / sistem)",
+        "ui.transcribed": "Yazıya dökülen",
+        "ui.queued": "Sırada",
+        "ui.live_preview": "Canlı ön izleme (son satırlar, yankı filtresi uygulanmamış)",
+        "ui.finishing": "Son segmentler yazıya dökülüyor...",
+        "ui.upload": "Ses dosyası seç",
+        "ui.process": "Yazıya dök ve özetle",
+        "ui.no_sessions": "Henüz oturum yok.",
+        "ui.pick_session": "Oturum",
+        "ui.reanalyze": "Yeniden analiz et (önbellek kullanılır)",
+        "ui.transcribe_session": "Oturumu yazıya dök",
+        "ui.transcript": "Transkript",
+        "ui.download_md": "⬇ Markdown indir",
+        "ui.download_json": "⬇ JSON indir",
+        "ui.download_txt": "⬇ Transkript indir",
     },
     "en": {
         "speaker.me": "Me",
@@ -138,6 +174,42 @@ MESSAGES: dict[str, dict[str, str]] = {
         "record.live": "transcribed: {done}, queued: {pending}",
         "record.ready": "Transcript ready {seconds:.1f} s after stopping.",
         "session.transcribed": "{fresh} segment(s) transcribed now; transcript: {path}",
+        "ui.title": "🎙️ Meeting Agent (offline)",
+        "ui.settings": "Settings",
+        "ui.language": "UI language",
+        "ui.whisper_model": "Whisper model",
+        "ui.llm_model": "LLM model (Ollama)",
+        "ui.privacy": (
+            "🔒 Everything stays on this computer. Data: {path}. The only network "
+            "connection is to the local Ollama (localhost)."
+        ),
+        "ui.tab_record": "Record",
+        "ui.tab_file": "Audio file",
+        "ui.tab_sessions": "Sessions",
+        "ui.record_intro": (
+            "Microphone ('Me') and computer audio ('Others') are recorded as separate "
+            "channels, transcribed while recording, and summarized when you stop. "
+            "Headphones instead of speakers improve the transcript."
+        ),
+        "ui.consent": "Everyone in the meeting has consented to the recording.",
+        "ui.start": "⏺ Start recording",
+        "ui.stop": "⏹ Stop and summarize",
+        "ui.elapsed": "Elapsed",
+        "ui.segments": "Segments (mic / system)",
+        "ui.transcribed": "Transcribed",
+        "ui.queued": "Queued",
+        "ui.live_preview": "Live preview (latest lines, echo filter not applied yet)",
+        "ui.finishing": "Transcribing the last segments...",
+        "ui.upload": "Choose an audio file",
+        "ui.process": "Transcribe and summarize",
+        "ui.no_sessions": "No sessions yet.",
+        "ui.pick_session": "Session",
+        "ui.reanalyze": "Re-analyze (uses cache)",
+        "ui.transcribe_session": "Transcribe session",
+        "ui.transcript": "Transcript",
+        "ui.download_md": "⬇ Download Markdown",
+        "ui.download_json": "⬇ Download JSON",
+        "ui.download_txt": "⬇ Download transcript",
     },
 }
 

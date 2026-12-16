@@ -20,7 +20,7 @@ jobs:
           cache: pip
       # No GPU, no Whisper models, no Ollama in CI: tests use mocks.
       - run: python -m pip install --upgrade pip
-      - run: pip install -e ".[dev,eval,audio]"
+      - run: pip install -e ".[dev,eval,audio,ui]"
       - run: ruff check .
       - run: ruff format --check .
       - run: pytest -m "not gpu and not ollama"

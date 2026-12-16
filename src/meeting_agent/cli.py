@@ -450,6 +450,24 @@ def record(
 
 
 @app.command()
+def ui(port: int = typer.Option(8501, help="Local port")) -> None:
+    """Start the Streamlit UI on 127.0.0.1 (usage statistics disabled)."""
+    import subprocess
+    import sys
+
+    app_path = Path(__file__).parent / "ui" / "app.py"
+    cmd = [
+        sys.executable, "-m", "streamlit", "run", str(app_path),
+        "--server.address", "127.0.0.1",
+        "--server.port", str(port),
+        "--server.headless", "true",
+        "--browser.gatherUsageStats", "false",
+    ]  # fmt: skip
+    console.print(f"http://127.0.0.1:{port}")
+    raise typer.Exit(subprocess.call(cmd))
+
+
+@app.command()
 def recover(session_dir: Path = typer.Argument(..., help="Session directory")) -> None:
     """Repair a session left behind by a crash (fix/rename unfinished segments)."""
     from meeting_agent.audio.recorder import recover_session

@@ -1,0 +1,8 @@
+# Privacy: no usage statistics, listen on localhost only.
+# (`meeting-agent ui` passes the same options on the command line.)
+[browser]
+gatherUsageStats = false
+
+[server]
+address = "127.0.0.1"
+headless = true
