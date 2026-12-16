@@ -1,0 +1,36 @@
+[00:00:05] Ben: Herkese merhaba, sprint planlama toplantısına başlayalım.
+[00:00:12] Diğerleri: Merhaba, ben Zeynep. Gündemde ödeme sayfası, mobil yayın ve destek talepleri var.
+[00:00:30] Ben: Önce ödeme sayfasıyla başlayalım. Kredi kartı doğrulaması hâlâ bazen hata veriyor.
+[00:00:48] Diğerleri: Evet, logları inceledim, sorun üçüncü taraf servisin zaman aşımından kaynaklanıyor.
+[00:01:10] Ben: Zaman aşımı süresini artırmak yeterli olur mu?
+[00:01:25] Diğerleri: Kısa vadede evet. Zaman aşımını on beş saniyeye çıkarmaya karar verelim.
+[00:01:40] Ben: Tamam, zaman aşımını on beş saniyeye çıkarıyoruz.
+[00:02:05] Diğerleri: Bu değişikliği Burak yapsın, servis tarafını o biliyor.
+[00:02:20] Diğerleri: Burak burada, ben hallederim, perşembeye kadar biter.
+[00:03:00] Ben: Güzel. Bir de hata mesajları çok teknik, kullanıcı anlamıyor.
+[00:03:20] Diğerleri: Metinleri sadeleştirmek lazım ama bunu kimin yapacağı belli değil.
+[00:03:45] Ben: Şimdilik not alalım, sonra bakarız.
+[00:05:30] Ben: Mobil yayına geçelim. Sürüm iki nokta üçün durumu ne?
+[00:05:50] Diğerleri: Testler yüzde doksan tamam. Kalan iki ekranın testi bitmedi.
+[00:06:15] Ben: Yayını pazartesi yapalım mı?
+[00:06:30] Diğerleri: Pazartesi riskli olur. Yayını salı gününe alalım.
+[00:06:45] Ben: Peki, mobil yayın salı günü yapılacak.
+[00:07:10] Diğerleri: Kalan ekranların testini Elif bitirecek, cumaya kadar.
+[00:07:40] Ben: Mağaza açıklamalarını da ben güncellerim.
+[00:09:00] Diğerleri: Destek taleplerine gelelim. Geçen hafta iki yüz on talep geldi.
+[00:09:25] Diğerleri: Çoğu şifre sıfırlama ile ilgili.
+[00:09:50] Ben: Şifre sıfırlama e-postası geç mi geliyor?
+[00:10:10] Diğerleri: Evet, bazen on dakika gecikiyor. E-posta sağlayıcısını değiştirmeyi düşünebiliriz.
+[00:10:40] Ben: Önce sorunun kaynağını bulalım, sağlayıcı değişikliğine şimdi karar vermeyelim.
+[00:11:05] Diğerleri: O zaman Murat e-posta gecikmesini analiz etsin ve gelecek toplantıda anlatsın.
+[00:11:30] Ben: Olur.
+[00:13:00] Diğerleri: Ödeme sayfasına bir daha dönelim. Burak'ın bu hafta izni varmış.
+[00:13:20] Diğerleri: Zaman aşımı değişikliğini Burak yerine Selin yapacak.
+[00:13:35] Ben: Tamam, Selin üstlensin. Tarih yine perşembe mi?
+[00:13:50] Diğerleri: Selin perşembe yetişmez dedi, cuma olsun.
+[00:14:30] Diğerleri: Bir de mobil yayın konusunda haber var, mağaza incelemesi uzun sürüyor.
+[00:14:50] Diğerleri: Bu yüzden yayını salı değil çarşamba yapmaya karar verdik.
+[00:15:10] Ben: Anladım, mobil yayın çarşambaya kaydı.
+[00:16:00] Ben: Başka konu var mı?
+[00:16:10] Diğerleri: Yok, teşekkürler.
+[00:16:20] Ben: Herkese teşekkürler, toplantıyı bitiriyorum.

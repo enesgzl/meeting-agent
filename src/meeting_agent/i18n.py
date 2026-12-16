@@ -39,6 +39,28 @@ MESSAGES: dict[str, dict[str, str]] = {
         ),
         "benchmark.saved": "Sonuçlar kaydedildi: {path}",
         "file.missing": "Dosya bulunamadı: {path}",
+        "md.title": "Toplantı Notları",
+        "md.summary": "Özet",
+        "md.decisions": "Kararlar",
+        "md.actions": "Görevler",
+        "md.task": "Görev",
+        "md.owner": "Sorumlu",
+        "md.due": "Termin",
+        "md.time": "Zaman",
+        "md.unknown": "belirtilmedi",
+        "md.evidence": "Kanıt alıntıları",
+        "md.superseded": "Sonradan değişti, bkz. karar {n}",
+        "md.footer": (
+            "Yerel olarak üretildi · model: {model} · {windows} bölüm · {calls} LLM çağrısı · "
+            "{rejected} doğrulanamayan öğe/alan elendi"
+        ),
+        "analyze.windows": "Bölümler analiz ediliyor",
+        "analyze.supersede": "Çelişen kararlar kontrol ediliyor...",
+        "analyze.summary": "Özet yazılıyor:",
+        "analyze.cached": "Analiz önbellekten yüklendi (LLM çağrılmadı).",
+        "analyze.saved": "Kaydedildi: {path}",
+        "analyze.ollama_down": "Ollama'ya ulaşılamıyor ({url}). `ollama serve` çalışıyor mu?",
+        "analyze.bad_input": "Desteklenmeyen transkript dosyası: {path} (.json veya .txt)",
     },
     "en": {
         "speaker.me": "Me",
@@ -66,6 +88,28 @@ MESSAGES: dict[str, dict[str, str]] = {
         ),
         "benchmark.saved": "Results saved: {path}",
         "file.missing": "File not found: {path}",
+        "md.title": "Meeting Notes",
+        "md.summary": "Summary",
+        "md.decisions": "Decisions",
+        "md.actions": "Action items",
+        "md.task": "Task",
+        "md.owner": "Owner",
+        "md.due": "Due",
+        "md.time": "Time",
+        "md.unknown": "not stated",
+        "md.evidence": "Evidence quotes",
+        "md.superseded": "Changed later, see decision {n}",
+        "md.footer": (
+            "Generated locally · model: {model} · {windows} parts · {calls} LLM calls · "
+            "{rejected} ungrounded items/fields dropped"
+        ),
+        "analyze.windows": "Analyzing parts",
+        "analyze.supersede": "Checking for contradicting decisions...",
+        "analyze.summary": "Writing summary:",
+        "analyze.cached": "Analysis loaded from cache (no LLM calls).",
+        "analyze.saved": "Saved: {path}",
+        "analyze.ollama_down": "Cannot reach Ollama ({url}). Is `ollama serve` running?",
+        "analyze.bad_input": "Unsupported transcript file: {path} (.json or .txt)",
     },
 }
 

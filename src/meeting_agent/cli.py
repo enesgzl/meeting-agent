@@ -12,7 +12,8 @@ from rich.table import Table
 from meeting_agent import __version__
 from meeting_agent.config import Settings, load_settings
 from meeting_agent.i18n import set_language, t
-from meeting_agent.logging_utils import setup_logging
+from meeting_agent.logging_utils import Timings, setup_logging
+from meeting_agent.schemas import Transcript
 
 app = typer.Typer(add_completion=False, no_args_is_help=True, help="Offline meeting agent")
 console = Console()
@@ -112,7 +113,6 @@ def transcribe(
     """Transcribe an audio file locally with faster-whisper."""
     from rich.progress import BarColumn, Progress, TextColumn, TimeElapsedColumn
 
-    from meeting_agent.logging_utils import Timings
     from meeting_agent.pipeline import TRANSCRIPT_JSON, transcribe_file
 
     _require_file(audio)
@@ -145,6 +145,133 @@ def transcribe(
     console.print(escape(transcript.render()))
     if not cached:
         _print_timings(timings.as_dict())
+
+
+def _load_transcript(path: Path, settings: Settings) -> tuple[Transcript, Path]:
+    """Load .json/.txt transcript; output goes next to a session transcript.json."""
+    from meeting_agent.cache import file_digest
+    from meeting_agent.pipeline import TRANSCRIPT_JSON
+
+    if path.suffix.lower() == ".json":
+        transcript = Transcript.model_validate_json(path.read_text(encoding="utf-8"))
+        if path.name == TRANSCRIPT_JSON:
+            return transcript, path.parent
+    elif path.suffix.lower() == ".txt":
+        transcript = Transcript.from_text(path.read_text(encoding="utf-8"))
+    else:
+        console.print(f"[red]{escape(t('analyze.bad_input', path=str(path)))}[/]")
+        raise typer.Exit(2)
+    return transcript, settings.sessions_dir / f"{path.stem}-{file_digest(path)[:8]}"
+
+
+def _run_analysis(
+    settings: Settings, transcript: Transcript, out_dir: Path, force: bool, timings: Timings
+) -> None:
+    import sys
+
+    from meeting_agent.analyze import AnalysisEvents, analyze_transcript
+    from meeting_agent.analyze.llm import OllamaClient
+    from meeting_agent.export import write_exports
+    from meeting_agent.schemas import format_ts
+
+    client = OllamaClient(settings.llm)
+    if not client.ping():
+        console.print(f"[red]{escape(t('analyze.ollama_down', url=settings.llm.base_url))}[/]")
+        raise typer.Exit(3)
+
+    state = {"total": 0}
+
+    def on_windows(n: int) -> None:
+        state["total"] = n
+        console.print(f"{t('analyze.windows')}: {n}")
+
+    def on_window_done(wa, cached: bool) -> None:
+        tag = " (cache)" if cached else ""
+        console.print(
+            f"  [{wa.index + 1}/{state['total']}] {format_ts(wa.start)}-{format_ts(wa.end)}: "
+            f"{len(wa.decisions)} decision(s), {len(wa.action_items)} action(s), "
+            f"{len(wa.rejected)} rejected{tag}"
+            + (f" [red]{escape(wa.error)}[/]" if wa.error else "")
+        )
+
+    def on_stage(stage: str) -> None:
+        console.print(t(f"analyze.{stage}"))
+
+    def on_summary_token(piece: str) -> None:
+        sys.stdout.write(piece)
+        sys.stdout.flush()
+
+    events = AnalysisEvents(
+        on_windows=on_windows,
+        on_window_done=on_window_done,
+        on_stage=on_stage,
+        on_summary_token=on_summary_token,
+    )
+    analysis, cached = analyze_transcript(
+        transcript, settings, client, out_dir, events=events, timings=timings, force=force
+    )
+    sys.stdout.write("\n")
+    if cached:
+        console.print(t("analyze.cached"))
+    paths = write_exports(analysis, out_dir)
+    console.print()
+    console.print(escape(paths["markdown"].read_text(encoding="utf-8")))
+    console.print(t("analyze.saved", path=str(paths["markdown"])))
+    console.print(t("analyze.saved", path=str(paths["json"])))
+
+
+@app.command()
+def analyze(
+    ctx: typer.Context,
+    transcript_file: Path = typer.Argument(..., help="transcript.json or .txt"),
+    out: Path | None = typer.Option(None, help="Output directory"),
+    model: str | None = typer.Option(None, help="Ollama model"),
+    force: bool = typer.Option(False, help="Ignore cache"),
+) -> None:
+    """Extract summary, decisions and action items with the local LLM."""
+    _require_file(transcript_file)
+    settings = _settings(ctx)
+    if model:
+        settings.llm.model = model
+    transcript, out_dir = _load_transcript(transcript_file, settings)
+    timings = Timings()
+    _run_analysis(settings, transcript, out or out_dir, force, timings)
+    _print_timings(timings.as_dict())
+
+
+@app.command()
+def process(
+    ctx: typer.Context,
+    audio: Path = typer.Argument(..., help="Audio file"),
+    out: Path | None = typer.Option(None, help="Output directory"),
+    whisper_model: str | None = typer.Option(None, "--whisper-model", help="Whisper size"),
+    model: str | None = typer.Option(None, help="Ollama model"),
+    language: str | None = typer.Option(None, help="Language code or 'auto'"),
+    force: bool = typer.Option(False, help="Ignore all caches"),
+) -> None:
+    """Transcribe, release Whisper, then analyze: the full offline pipeline."""
+    from meeting_agent.analyze.llm import OllamaClient
+    from meeting_agent.pipeline import transcribe_file
+
+    _require_file(audio)
+    settings = _settings(ctx)
+    _apply_whisper_overrides(settings, whisper_model, language, None, None)
+    if model:
+        settings.llm.model = model
+    timings = Timings()
+
+    # 4 GB VRAM: never keep Whisper and the LLM on the GPU together.
+    llm = OllamaClient(settings.llm)
+    if llm.loaded_models():
+        with timings.stage("llm_unload"):
+            llm.unload()
+    with timings.stage("transcribe_total"):
+        transcript, out_dir, _ = transcribe_file(
+            audio, settings, out, force=force, timings=timings
+        )  # model released inside, even on error
+    console.print(t("transcribe.saved", path=str(out_dir)))
+    _run_analysis(settings, transcript, out_dir, force, timings)
+    _print_timings(timings.as_dict())
 
 
 @app.command()
