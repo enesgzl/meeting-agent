@@ -69,12 +69,16 @@ def test_list_sessions(data_dir):
     assert e.duration == 120
 
 
+def page_text(at: AppTest) -> str:
+    return "\n".join(m.value for m in at.markdown)
+
+
 def test_app_renders_and_shows_session(data_dir):
     make_done_session(data_dir)
     at = AppTest.from_file(str(APP), default_timeout=30).run()
     assert not at.exception
-    assert "Toplantı Asistanı" in at.title[0].value
-    md = "\n".join(m.value for m in at.markdown)
+    assert "Toplantı Asistanı" in page_text(at)
+    md = page_text(at)
     assert "Yayın salıya alındı." in md
     assert "Raporu hazırla" in md
     labels = [b.label for b in at.get("download_button")]
@@ -94,5 +98,42 @@ def test_app_english(data_dir, monkeypatch):
     monkeypatch.setenv("MEETING_AGENT_UI_LANGUAGE", "en")
     at = AppTest.from_file(str(APP), default_timeout=30).run()
     assert not at.exception
-    assert "Meeting Agent" in at.title[0].value
+    assert "Meeting Agent" in page_text(at)
     assert any("Start recording" in b.label for b in at.button)
+
+
+def test_language_switch_applies_in_one_run(data_dir):
+    make_done_session(data_dir)
+    at = AppTest.from_file(str(APP), default_timeout=30).run()
+    assert any("Kaydı başlat" in b.label for b in at.button)
+    at.radio(key="opt_lang").set_value("en").run()
+    assert not at.exception
+    assert any("Start recording" in b.label for b in at.button)
+    assert "Meeting Agent" in page_text(at)
+    at.radio(key="opt_lang").set_value("tr").run()
+    assert not at.exception
+    assert any("Kaydı başlat" in b.label for b in at.button)
+    assert at.radio(key="opt_lang").value == "tr"
+
+
+def test_same_meeting_in_two_tabs_has_unique_keys(data_dir):
+    # regression: StreamlitDuplicateElementKey when the last recording was also the
+    # meeting selected in the meetings tab
+    sess = make_done_session(data_dir)
+    at = AppTest.from_file(str(APP), default_timeout=30)
+    at.session_state["last_session"] = str(sess)
+    at.session_state["file_session"] = str(sess)
+    at.run()
+    assert not at.exception
+    keys = [b.key for b in at.get("download_button")]
+    assert len(keys) == len(set(keys)) and len(keys) >= 6
+
+
+def test_components_escape_content():
+    from meeting_agent.ui import components as ui
+
+    seg = Segment(start=3, end=4, text="<script>x</script> bütçe", speaker="Ben")
+    html = ui.transcript_html([seg], "bütçe")
+    assert "<script>" not in html and "&lt;script&gt;" in html
+    assert "<mark>bütçe</mark>" in html
+    assert ui.transcript_html([seg], "yok-böyle-bir-şey") == ""

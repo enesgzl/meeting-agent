@@ -2,11 +2,20 @@
 
 from __future__ import annotations
 
+import re
+
 from pydantic import ValidationError
 from rapidfuzz import fuzz
 
 from meeting_agent.analyze.llm import LLMClient, TokenFn
-from meeting_agent.analyze.prompts import SUMMARY_SYSTEM, SUMMARY_USER, SUPERSEDE_SYSTEM, pick
+from meeting_agent.analyze.prompts import (
+    DECISION_NOTE,
+    SUMMARY_SYSTEM,
+    SUMMARY_USER,
+    SUPERSEDE_SYSTEM,
+    TASK_NOTE,
+    pick,
+)
 from meeting_agent.logging_utils import get_logger
 from meeting_agent.schemas import (
     ActionItem,
@@ -147,22 +156,88 @@ def write_summary(
     lang: str,
     on_token: TokenFn | None = None,
 ) -> str:
-    bullets = "\n".join(f"[{format_ts(w.start)}] - {b}" for w in windows for b in w.summary)
-    if not bullets and not decisions and not actions:
+    # Topic notes and decisions only: the tasks are listed in their own section, and with
+    # them in the notes the model spent the summary re-listing them.
+    notes = [b for w in windows for b in w.summary]
+    notes += [
+        pick(DECISION_NOTE, lang).format(text=d.text) for d in decisions if d.superseded_by is None
+    ]
+    if not notes and actions:
+        notes = [pick(TASK_NOTE, lang).format(text=a.task) for a in actions]
+    if not notes:
         return ""
-    dec = "\n".join(f"- {d.text}" for d in decisions if d.superseded_by is None) or "-"
-    act = (
-        "\n".join(
-            f"- {a.task}" + (f" ({a.owner})" if a.owner else "") + (f", {a.due}" if a.due else "")
-            for a in actions
-        )
-        or "-"
-    )
     messages = [
         {"role": "system", "content": pick(SUMMARY_SYSTEM, lang)},
         {
             "role": "user",
-            "content": pick(SUMMARY_USER, lang).format(bullets=bullets, decisions=dec, actions=act),
+            "content": pick(SUMMARY_USER, lang).format(notes="\n".join(f"- {n}" for n in notes)),
         },
     ]
-    return client.chat(messages, on_token=on_token, label="summary").text.strip()
+    return clean_summary(client.chat(messages, on_token=on_token, label="summary").text)
+
+
+_LABEL_LINE = re.compile(r"^\s*(?:#+\s*)?\**[^\s*][^:*]{0,40}:?\**\s*:?\s*$")
+
+
+def drop_decision_copies(
+    decisions: list[Decision], actions: list[ActionItem]
+) -> tuple[list[ActionItem], list[ActionItem]]:
+    """Remove action items that are a decision restated as a task.
+
+    The prompt forbids it, but qwen2.5:3b still turned "yayın tarihini ocağın ilk haftası
+    olarak planlayalım" into both a decision and a task. An action item without owner or
+    due date, grounded on the same sentence as a decision, adds nothing.
+    """
+    kept: list[ActionItem] = []
+    dropped: list[ActionItem] = []
+    for a in actions:
+        copy = (
+            a.owner is None
+            and a.due is None
+            and any(
+                d.timestamp == a.timestamp
+                and fuzz.ratio(normalize(d.evidence_quote), normalize(a.evidence_quote))
+                >= SAME_EVIDENCE - 5
+                for d in decisions
+            )
+        )
+        (dropped if copy else kept).append(a)
+    return kept, dropped
+
+
+MAX_SUMMARY_SENTENCES = 4
+_SENTENCE_END = re.compile(r"(?<=[.!?…])\s+")
+_BULLET = re.compile(r"^\s*(?:[-*•]|\d+[.)])\s+")
+_BOLD_LABEL = re.compile(r"^\**[^*:]{1,40}:\**\s*")
+
+
+def clean_summary(text: str) -> str:
+    """Turn whatever the model wrote into one plain paragraph.
+
+    Small models sometimes answer with headings ("**Kararlar:**") and bullet lists even
+    when told not to; the headings are dropped and the bullets joined into sentences.
+    """
+    sentences: list[str] = []
+    for raw in text.strip().splitlines():
+        line = raw.strip()
+        if not line:
+            continue
+        if line.startswith("#") or line.rstrip("*").endswith(":"):
+            continue  # a heading such as "Kararlar:" / "**Görevler:**" / "## Özet"
+        line = _BULLET.sub("", line)
+        if line.startswith("**"):
+            line = _BOLD_LABEL.sub("", line)  # "**Konuşulanlar:** ..." -> "..."
+        line = line.replace("**", "").strip()
+        if not line:
+            continue
+        if line[-1] not in ".!?…":
+            line += "."
+        sentences += [s for s in _SENTENCE_END.split(line) if s]
+    # drop repeated sentences (small models often end by restating the first one) and cap
+    # the length: decisions and tasks have their own sections
+    kept: list[str] = []
+    for s in sentences:
+        s = s[:1].upper() + s[1:]
+        if all(fuzz.token_set_ratio(normalize(s), normalize(k)) < 80 for k in kept):
+            kept.append(s)
+    return " ".join(kept[:MAX_SUMMARY_SENTENCES])

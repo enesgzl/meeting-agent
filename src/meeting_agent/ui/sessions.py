@@ -9,6 +9,7 @@ from meeting_agent.analyze.analyzer import ANALYSIS_JSON
 from meeting_agent.audio.recorder import SESSION_JSON, load_meta
 from meeting_agent.cache import load_model
 from meeting_agent.config import Settings
+from meeting_agent.export import duration_text, format_date, session_started, session_title
 from meeting_agent.pipeline import TRANSCRIPT_JSON
 from meeting_agent.schemas import MeetingAnalysis, Transcript
 
@@ -23,11 +24,16 @@ class SessionEntry:
     has_transcript: bool
     has_analysis: bool
 
-    @property
-    def label(self) -> str:
-        marks = ("📝" if self.has_transcript else "") + ("✅" if self.has_analysis else "")
-        dur = f" · {self.duration / 60:.1f} dk" if self.duration else ""
-        return f"{self.name}{dur} {marks}".strip()
+    def label(self, lang: str) -> str:
+        """ "Toplanti karisik · 16 Aralık 2026, 16:56 · 1 dk 51 sn" (+ status mark)."""
+        parts = [
+            session_title(self.path, lang),
+            format_date(session_started(self.path), lang),
+        ]
+        if dur := duration_text(self.duration, lang):
+            parts.append(dur)
+        mark = "" if self.has_analysis else ("  ⏳" if not self.has_transcript else "  📝")
+        return " · ".join(parts) + mark
 
 
 def list_sessions(settings: Settings) -> list[SessionEntry]:

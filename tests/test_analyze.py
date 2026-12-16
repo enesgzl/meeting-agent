@@ -414,7 +414,7 @@ def test_markdown_export(transcript, settings, tmp_path):
     assert md.startswith("# Toplantı Notları")
     assert "## Kararlar" in md and "## Görevler" in md
     assert "~~Mobil yayın salı günü yapılacak~~" in md
-    assert "belirtilmedi" in md  # null owner/due rendered explicitly
+    assert "| — |" in md  # null owner/due rendered explicitly
     assert "Burak → Selin" in md
 
 

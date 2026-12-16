@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import re
+
 from pydantic import ValidationError
 
 from meeting_agent.analyze.chunking import Window
-from meeting_agent.analyze.evidence import match_evidence, mentioned_in
+from meeting_agent.analyze.evidence import match_evidence, mentioned_in, snap_to_text
 from meeting_agent.analyze.llm import LLMClient, TokenFn
 from meeting_agent.analyze.prompts import RETRY_USER, WINDOW_SYSTEM, WINDOW_USER, pick
 from meeting_agent.i18n import t
@@ -17,7 +19,7 @@ from meeting_agent.schemas import (
     RejectedItem,
     WindowAnalysis,
 )
-from meeting_agent.text import clean_quote, numbers_in, share_stem
+from meeting_agent.text import clean_quote, find_due, is_negative, numbers_in, share_stem
 
 log = get_logger("extract")
 MAX_SUMMARY_BULLETS = 8
@@ -72,6 +74,7 @@ DUE_CONTEXT_LINES = 2
 # terse ("ben hallederim") with the subject on the neighbouring line.
 RELATED_DECISION_LINES = 0
 RELATED_ACTION_LINES = 1
+LINE_MARKER = re.compile(r"^\[?L\d+\]?$", re.IGNORECASE)  # owner "L27" (model slip)
 STEM = 4  # 4-char prefixes: "hataların" ~ "hatayı"
 
 
@@ -114,9 +117,16 @@ def ground_window(
         if not share_stem(d.text, _context(window, m.index, RELATED_DECISION_LINES), STEM):
             reject("decision", "text unrelated to its evidence", d.model_dump())
             continue
+        quote = clean_quote(d.evidence_quote)
+        text = d.text.strip()
+        if is_negative(quote) and not is_negative(text):
+            # qwen2.5:3b turned "Karanlık modu bu sürüme almıyoruz" into "...alındı":
+            # the quote itself is the only safe wording.
+            reject("decision_text", "negation lost; quote used as text", d.model_dump())
+            text = quote[:1].upper() + quote[1:]
         result.decisions.append(
             Decision(
-                text=d.text.strip(),
+                text=text,
                 evidence_quote=clean_quote(d.evidence_quote),
                 timestamp=m.segment.start,
                 evidence_score=round(m.score, 1),
@@ -136,6 +146,9 @@ def ground_window(
         owner_ctx = _context(window, m.index, OWNER_CONTEXT_LINES)
         due_ctx = _context(window, m.index, DUE_CONTEXT_LINES)
         owner = (a.owner or "").strip() or None
+        if owner is not None and LINE_MARKER.match(owner):
+            reject("owner", "line marker instead of a name", a.model_dump())
+            owner = None
         if owner is not None:
             low = owner.casefold()
             if low == others.casefold():
@@ -154,6 +167,14 @@ def ground_window(
         if due and not mentioned_in(due, due_ctx, min_score):
             reject("due", "due not near the evidence", a.model_dump())
             due = None
+        if due:
+            due = snap_to_text(due, due_ctx, min_score)
+        else:
+            # the model often leaves due empty even when the commitment itself states it
+            # ("28 Aralığa kadar bitireceğim"); take it from the evidence line, as spoken
+            due = find_due(clean_quote(a.evidence_quote), lang) or find_due(m.segment.text, lang)
+        if owner and owner != me:
+            owner = snap_to_text(owner, owner_ctx, min_score)
         result.action_items.append(
             ActionItem(
                 task=a.task.strip(),

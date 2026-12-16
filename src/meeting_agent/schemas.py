@@ -190,10 +190,12 @@ class MeetingAnalysis(BaseModel):
     decisions: list[Decision] = Field(default_factory=list)
     action_items: list[ActionItem] = Field(default_factory=list)
     rejected_count: int = 0
+    rejected: list[RejectedItem] = Field(default_factory=list)  # what grounding removed
     windows: int = 0
     llm_calls: int = 0
     model: str | None = None
     language: str = "tr"
+    duration: float | None = None  # seconds of audio analysed
     cache_key: str | None = None
 
 

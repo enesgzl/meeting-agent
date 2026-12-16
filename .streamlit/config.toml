@@ -6,3 +6,12 @@ gatherUsageStats = false
 [server]
 address = "127.0.0.1"
 headless = true
+
+[client]
+toolbarMode = "minimal"
+
+[theme]
+base = "light"
+primaryColor = "#4f46e5"
+secondaryBackgroundColor = "#f7f8fc"
+textColor = "#111827"

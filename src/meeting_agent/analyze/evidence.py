@@ -88,3 +88,28 @@ def mentioned_in(value: str, text: str, min_score: float) -> bool:
         return False
 
     return all(found(tok) for tok in tokens)
+
+
+def snap_to_text(value: str, text: str, min_score: float) -> str:
+    """Replace words of ``value`` that only *fuzzily* match ``text`` with the transcript's
+    own word: the model wrote "28 Aralığı" where the speaker said "28 Aralığa".
+
+    Exact and prefix matches ("Pazartesi" ~ "pazartesiye") keep the model's wording, which
+    is usually the cleaner base form.
+    """
+    originals = [w.strip(".,;:!?\"'“”‘’()") for w in text.split()]
+    candidates = [(normalize(w), w) for w in originals if w]
+    out = []
+    for raw in value.split():
+        tok = normalize(raw)
+        if not tok or any(
+            w.startswith(tok) or (len(w) >= 4 and tok.startswith(w)) for w, _ in candidates
+        ):
+            out.append(raw)
+            continue
+        best = max(
+            ((fuzz.ratio(tok, w[: len(tok)]), orig) for w, orig in candidates if w),
+            default=(0.0, raw),
+        )
+        out.append(best[1] if len(tok) >= 6 and best[0] >= min_score else raw)
+    return " ".join(out)

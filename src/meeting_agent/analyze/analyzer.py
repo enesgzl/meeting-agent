@@ -13,13 +13,14 @@ from meeting_agent.analyze.prompts import PROMPT_VERSION
 from meeting_agent.analyze.reduce import (
     dedupe_actions,
     dedupe_decisions,
+    drop_decision_copies,
     resolve_superseded,
     write_summary,
 )
 from meeting_agent.cache import cache_key, load_model, save_model
 from meeting_agent.config import Settings
 from meeting_agent.logging_utils import Timings, get_logger
-from meeting_agent.schemas import MeetingAnalysis, Transcript, WindowAnalysis
+from meeting_agent.schemas import MeetingAnalysis, RejectedItem, Transcript, WindowAnalysis
 
 log = get_logger("analyze")
 
@@ -110,6 +111,7 @@ def analyze_transcript(
     with timings.stage("reduce"):
         decisions = dedupe_decisions([d for r in results for d in r.decisions])
         actions = dedupe_actions([x for r in results for x in r.action_items])
+        actions, copies = drop_decision_copies(decisions, actions)
         if ev.on_stage:
             ev.on_stage("supersede")
         decisions = resolve_superseded(decisions, client, lang)
@@ -123,11 +125,19 @@ def analyze_transcript(
         window_summaries=[r.summary for r in results],
         decisions=decisions,
         action_items=actions,
-        rejected_count=sum(len(r.rejected) for r in results),
+        rejected_count=sum(len(r.rejected) for r in results) + len(copies),
+        rejected=[x for r in results for x in r.rejected]
+        + [
+            RejectedItem(
+                kind="action_item", reason="same sentence as a decision", data=a.model_dump()
+            )
+            for a in copies
+        ],
         windows=len(windows),
         llm_calls=len(client.calls),
         model=settings.llm.model,
         language=lang,
+        duration=transcript.duration or None,
         cache_key=final_key,
     )
     if not any(r.error for r in results):

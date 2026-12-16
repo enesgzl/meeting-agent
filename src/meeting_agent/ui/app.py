@@ -1,4 +1,4 @@
-"""Streamlit UI: record (live transcription), process a file, browse sessions, export.
+"""Streamlit UI: record (live transcription), process a file, browse meetings, export.
 
 Start with ``meeting-agent ui`` (binds to 127.0.0.1 and disables Streamlit usage stats).
 """
@@ -12,14 +12,23 @@ from pathlib import Path
 import streamlit as st
 
 from meeting_agent.config import Settings, load_settings
-from meeting_agent.export import to_markdown, write_exports
+from meeting_agent.export import (
+    duration_text,
+    format_date,
+    session_started,
+    session_title,
+    short_ts,
+    write_exports,
+)
 from meeting_agent.i18n import set_language, t
 from meeting_agent.logging_utils import Timings, setup_logging
 from meeting_agent.schemas import MeetingAnalysis, Transcript, WindowAnalysis, format_ts
+from meeting_agent.ui import components as ui
 from meeting_agent.ui.sessions import list_sessions, load_analysis, load_transcript
 
 WHISPER_SIZES = ["tiny", "base", "small", "medium", "large-v3-turbo"]
 AUDIO_TYPES = ["wav", "mp3", "m4a", "flac", "ogg", "webm", "mp4"]
+LANGS = {"tr": "Türkçe", "en": "English"}
 
 
 @dataclass
@@ -29,96 +38,92 @@ class LiveState:
     backend: object
     session_dir: Path
     counts: dict[str, int] = field(default_factory=lambda: {"mic": 0, "system": 0})
-    lines: list[str] = field(default_factory=list)
+    segments: list = field(default_factory=list)
 
 
 # --- settings -----------------------------------------------------------------------
+# The sidebar widgets own their values through fixed session-state keys. Settings are
+# rebuilt from those keys at the top of every run, so a change applies on the run the
+# widget triggers: no st.rerun() and no widget whose identity depends on the language.
 
 
 def current_settings() -> Settings:
-    if "base_settings" not in st.session_state:
-        st.session_state.base_settings = load_settings()
-        s = st.session_state.base_settings
-        setup_logging(s.log_level, s.data_dir / "logs" / "meeting_agent.jsonl")
-    base: Settings = st.session_state.base_settings
-    s = base.model_copy(deep=True)
-    ov = st.session_state.get("overrides", {})
-    if "ui_language" in ov:
-        s.ui_language = ov["ui_language"]
-    if "whisper_model" in ov:
-        s.whisper.model_size = ov["whisper_model"]
-    if "llm_model" in ov:
-        s.llm.model = ov["llm_model"]
+    ss = st.session_state
+    if "base_settings" not in ss:
+        base = load_settings()
+        ss.base_settings = base
+        setup_logging(base.log_level, base.data_dir / "logs" / "meeting_agent.jsonl")
+        ss.opt_lang = base.ui_language
+        ss.opt_whisper = base.whisper.model_size
+        ss.opt_llm = base.llm.model
+    s: Settings = ss.base_settings.model_copy(deep=True)
+    s.ui_language = ss.opt_lang
+    s.whisper.model_size = ss.opt_whisper
+    s.llm.model = ss.opt_llm
     set_language(s.ui_language)
     return s
 
 
-def sidebar(settings: Settings) -> None:
-    from meeting_agent.analyze.llm import OllamaClient
+@st.cache_data(ttl=15, show_spinner=False)
+def ollama_models(base_url: str) -> list[str] | None:
+    """Installed models, or None when Ollama is not reachable (localhost only)."""
+    import httpx
 
-    ov = st.session_state.setdefault("overrides", {})
-    busy = st.session_state.get("live") is not None
-    with st.sidebar:
-        st.header(t("ui.settings"))
-        lang = st.radio(
-            t("ui.language"),
-            ["tr", "en"],
-            index=["tr", "en"].index(settings.ui_language),
-            horizontal=True,
-            disabled=busy,
-        )
-        sizes = (
-            WHISPER_SIZES
-            if settings.whisper.model_size in WHISPER_SIZES
-            else [settings.whisper.model_size, *WHISPER_SIZES]
-        )
-        wm = st.selectbox(
-            t("ui.whisper_model"),
-            sizes,
-            index=sizes.index(settings.whisper.model_size),
-            disabled=busy,
-        )
-        models = _ollama_models(OllamaClient(settings.llm))
-        if settings.llm.model not in models:
-            models = [settings.llm.model, *models]
-        lm = st.selectbox(
-            t("ui.llm_model"), models, index=models.index(settings.llm.model), disabled=busy
-        )
-        if (lang, wm, lm) != (
-            settings.ui_language,
-            settings.whisper.model_size,
-            settings.llm.model,
-        ):
-            ov.update(ui_language=lang, whisper_model=wm, llm_model=lm)
-            st.rerun()
-        st.divider()
-        st.caption(t("ui.privacy", path=str(settings.data_dir)))
-
-
-def _ollama_models(client) -> list[str]:
     try:
-        import httpx
-
-        with httpx.Client(base_url=client.settings.base_url, timeout=2) as c:
+        with httpx.Client(base_url=base_url, timeout=2) as c:
             return sorted(m["name"] for m in c.get("/api/tags").json().get("models", []))
     except Exception:
-        return []
+        return None
+
+
+def sidebar(settings: Settings) -> None:
+    busy = st.session_state.get("live") is not None
+    models = ollama_models(settings.llm.base_url)
+    with st.sidebar:
+        st.markdown(
+            f'<div class="ma-sidebar-brand"><span class="ma-logo sm">{ui.MIC_SVG}</span>'
+            f"{t('ui.title')}</div>" + ui.pill(t("ui.offline"), "accent"),
+            unsafe_allow_html=True,
+        )
+        st.markdown(
+            ui.pill("● " + t("ui.ollama_ok"), "ok")
+            if models is not None
+            else ui.pill("● " + t("ui.ollama_off"), "off"),
+            unsafe_allow_html=True,
+        )
+        st.divider()
+        st.subheader(t("ui.settings"))
+        st.radio(
+            "Dil · Language",
+            list(LANGS),
+            format_func=LANGS.__getitem__,
+            horizontal=True,
+            key="opt_lang",
+            disabled=busy,
+        )
+        sizes = list(dict.fromkeys([*WHISPER_SIZES, st.session_state.opt_whisper]))
+        st.selectbox(t("ui.whisper_model"), sizes, key="opt_whisper", disabled=busy)
+        llms = list(dict.fromkeys([*(models or []), st.session_state.opt_llm]))
+        st.selectbox(t("ui.llm_model"), llms, key="opt_llm", disabled=busy)
+        st.divider()
+        st.caption("🔒 " + t("ui.privacy", path=str(settings.data_dir)))
 
 
 # --- analysis with live progress + streamed summary -----------------------------------
 
 
-def run_analysis(settings: Settings, transcript: Transcript, out_dir: Path) -> MeetingAnalysis:
+def run_analysis(
+    settings: Settings, transcript: Transcript, out_dir: Path, force: bool = False
+) -> MeetingAnalysis | None:
     from meeting_agent.analyze import AnalysisEvents, analyze_transcript
     from meeting_agent.analyze.llm import OllamaClient
 
     client = OllamaClient(settings.llm)
     if not client.ping():
         st.error(t("analyze.ollama_down", url=settings.llm.base_url))
-        st.stop()
+        return None
     bar = st.progress(0.0, text=t("analyze.windows"))
     stage = st.empty()
-    st.subheader(t("md.summary"))
     box = st.empty()
     state = {"total": 0, "done": 0, "summary": ""}
 
@@ -139,7 +144,7 @@ def run_analysis(settings: Settings, transcript: Transcript, out_dir: Path) -> M
 
     def on_token(piece: str) -> None:
         state["summary"] += piece
-        box.markdown(state["summary"] + "▌")
+        box.markdown(ui.summary_box(state["summary"] + " ▌"), unsafe_allow_html=True)
 
     timings = Timings()
     analysis, _ = analyze_transcript(
@@ -154,53 +159,189 @@ def run_analysis(settings: Settings, transcript: Transcript, out_dir: Path) -> M
             on_summary_token=on_token,
         ),
         timings=timings,
+        force=force,
     )
     write_exports(analysis, out_dir)
     bar.empty()
     stage.empty()
     box.empty()
-    st.session_state.last_timings = timings.as_dict()
+    st.session_state.setdefault("timings", {})[str(out_dir)] = timings.as_dict()
     return analysis
 
 
-def show_results(session_dir: Path) -> None:
+# --- meeting view ---------------------------------------------------------------------
+
+
+def show_meeting(session_dir: Path, ctx: str, settings: Settings) -> None:
+    """Results of one meeting. ``ctx`` keeps widget keys unique when the same meeting is
+    shown in more than one tab of the same run."""
+    lang = settings.ui_language
     analysis = load_analysis(session_dir)
     transcript = load_transcript(session_dir)
+    key = f"{ctx}-{session_dir.name}"
+    duration = (analysis.duration if analysis else None) or (
+        transcript.duration if transcript else None
+    )
+
+    head, actions = st.columns([5, 2], vertical_alignment="bottom")
+    sub = [format_date(session_started(session_dir), lang)]
+    if dur := duration_text(duration, lang):
+        sub.append(dur)
+    head.markdown(
+        ui.meeting_header(session_title(session_dir, lang), " · ".join(sub)),
+        unsafe_allow_html=True,
+    )
+    with actions.popover(t("ui.export"), icon=":material/download:", use_container_width=True):
+        for fname, label, mime, suffix in (
+            ("summary.md", t("ui.download_md"), "text/markdown", "md"),
+            ("summary.json", t("ui.download_json"), "application/json", "json"),
+            ("transcript.txt", t("ui.download_txt"), "text/plain", "txt"),
+        ):
+            path = session_dir / fname
+            if path.is_file():
+                st.download_button(
+                    label,
+                    path.read_bytes(),
+                    f"{session_dir.name}.{suffix}",
+                    mime,
+                    key=f"dl-{suffix}-{key}",
+                    use_container_width=True,
+                )
+
+    n_lines = len(transcript.segments) if transcript else 0
+    st.markdown(
+        ui.stats(
+            [
+                (t("ui.metric_duration"), duration_text(duration, lang) or "—"),
+                (t("ui.metric_decisions"), str(len(analysis.decisions)) if analysis else "—"),
+                (t("ui.metric_actions"), str(len(analysis.action_items)) if analysis else "—"),
+                (t("ui.metric_lines"), str(n_lines) if transcript else "—"),
+            ]
+        ),
+        unsafe_allow_html=True,
+    )
+
+    n_act = len(analysis.action_items) if analysis else 0
+    n_dec = len(analysis.decisions) if analysis else 0
+    tabs = st.tabs(
+        [
+            t("ui.tab_overview"),
+            f"{t('md.actions')} ({n_act})",
+            f"{t('md.decisions')} ({n_dec})",
+            t("ui.transcript"),
+            t("ui.tab_details"),
+        ]
+    )
+    with tabs[0]:
+        if analysis is None:
+            st.markdown(ui.empty(t("ui.not_analyzed")), unsafe_allow_html=True)
+            clicked = transcript is not None and st.button(
+                t("ui.analyze"), type="primary", key=f"an-{key}"
+            )
+            if clicked and run_analysis(settings, transcript, session_dir):
+                st.rerun()
+        else:
+            st.markdown(ui.summary_box(analysis.summary), unsafe_allow_html=True)
+            left, right = st.columns(2, gap="large")
+            with left:
+                st.markdown(
+                    f'<div class="ma-section-title">✅ {t("md.decisions")}</div>',
+                    unsafe_allow_html=True,
+                )
+                rows = [
+                    (short_ts(d.timestamp), d.text)
+                    for d in analysis.decisions
+                    if d.superseded_by is None
+                ]
+                st.markdown(
+                    ui.compact_list(rows) if rows else ui.empty(t("md.none")),
+                    unsafe_allow_html=True,
+                )
+            with right:
+                st.markdown(
+                    f'<div class="ma-section-title">📌 {t("md.actions")}</div>',
+                    unsafe_allow_html=True,
+                )
+                rows = [
+                    (short_ts(a.timestamp), a.task + (f" — {a.owner}" if a.owner else ""))
+                    for a in analysis.action_items
+                ]
+                st.markdown(
+                    ui.compact_list(rows) if rows else ui.empty(t("md.none")),
+                    unsafe_allow_html=True,
+                )
+    with tabs[1]:
+        if analysis and analysis.action_items:
+            html = "".join(
+                ui.action_card(i, a, lang) for i, a in enumerate(analysis.action_items, 1)
+            )
+            st.markdown(html, unsafe_allow_html=True)
+        else:
+            st.markdown(ui.empty(t("md.none")), unsafe_allow_html=True)
+    with tabs[2]:
+        if analysis and analysis.decisions:
+            html = "".join(
+                ui.decision_card(i, d, lang) for i, d in enumerate(analysis.decisions, 1)
+            )
+            st.markdown(html, unsafe_allow_html=True)
+        else:
+            st.markdown(ui.empty(t("md.none")), unsafe_allow_html=True)
+    with tabs[3]:
+        if transcript is None:
+            st.markdown(ui.empty(t("md.none")), unsafe_allow_html=True)
+        else:
+            query = st.text_input(
+                t("ui.search"),
+                key=f"q-{key}",
+                placeholder="🔍 " + t("ui.search"),
+                label_visibility="collapsed",
+            )
+            html = ui.transcript_html(transcript.segments, query)
+            st.markdown(html or ui.empty(t("ui.no_match")), unsafe_allow_html=True)
+    with tabs[4]:
+        details_tab(session_dir, analysis, transcript, key, settings)
+
+
+def details_tab(
+    session_dir: Path,
+    analysis: MeetingAnalysis | None,
+    transcript: Transcript | None,
+    key: str,
+    settings: Settings,
+) -> None:
     if analysis is not None:
-        st.markdown(to_markdown(analysis, title=session_dir.name))
-        c1, c2 = st.columns(2)
-        md = session_dir / "summary.md"
-        js = session_dir / "summary.json"
-        if md.is_file():
-            c1.download_button(
-                t("ui.download_md"),
-                md.read_bytes(),
-                f"{session_dir.name}.md",
-                "text/markdown",
-                key=f"md-{session_dir.name}",
+        st.markdown(
+            ui.stats(
+                [
+                    (t("ui.detail_model"), analysis.model or "—"),
+                    (t("ui.detail_windows"), str(analysis.windows)),
+                    (t("ui.detail_calls"), str(analysis.llm_calls)),
+                    (t("ui.detail_language"), LANGS.get(analysis.language, analysis.language)),
+                ]
+            ),
+            unsafe_allow_html=True,
+        )
+        if analysis.rejected:
+            st.markdown(f"**{t('ui.rejected_title')}** ({analysis.rejected_count})")
+            st.caption(t("ui.rejected_help"))
+            st.dataframe(
+                ui.rejected_rows(analysis.rejected, settings.ui_language),
+                hide_index=True,
+                use_container_width=True,
             )
-        if js.is_file():
-            c2.download_button(
-                t("ui.download_json"),
-                js.read_bytes(),
-                f"{session_dir.name}.json",
-                "application/json",
-                key=f"js-{session_dir.name}",
-            )
-    if transcript is not None:
-        with st.expander(t("ui.transcript"), expanded=analysis is None):
-            st.text(transcript.render() or "-")
-            st.download_button(
-                t("ui.download_txt"),
-                transcript.render().encode("utf-8"),
-                f"{session_dir.name}.txt",
-                "text/plain",
-                key=f"tx-{session_dir.name}",
-            )
-    timings = st.session_state.get("last_timings")
+    timings = st.session_state.get("timings", {}).get(str(session_dir))
     if timings:
-        with st.expander(t("timings.title")):
-            st.table({"stage": list(timings), "seconds": [f"{v:.2f}" for v in timings.values()]})
+        st.markdown(f"**{t('timings.title')}**")
+        st.dataframe(
+            [{"stage": k, "s": round(v, 2)} for k, v in timings.items()],
+            hide_index=True,
+        )
+    st.caption(f"📁 {session_dir}")
+    clicked = transcript is not None and st.button(
+        t("ui.reanalyze"), icon=":material/refresh:", key=f"re-{key}"
+    )
+    if clicked and run_analysis(settings, transcript, session_dir, force=True):
+        st.rerun()
 
 
 # --- tabs ---------------------------------------------------------------------------
@@ -208,23 +349,31 @@ def show_results(session_dir: Path) -> None:
 
 def record_tab(settings: Settings) -> None:
     live: LiveState | None = st.session_state.get("live")
-    if live is None:
-        st.info(t("ui.record_intro"))
-        consent = st.checkbox(t("ui.consent"))
-        if st.button(t("ui.start"), type="primary", disabled=not consent):
-            start_recording(settings)
+    if live is not None:
+        live_panel(live)
+        if st.button(t("ui.stop"), type="primary", icon=":material/stop_circle:"):
+            stop_recording(settings, live)
             st.rerun()
-        last = st.session_state.get("last_session")
-        if last:
-            st.divider()
-            show_results(Path(last))
         return
 
-    st.error("🔴 " + t("recording.started"))
-    live_panel(live)
-    if st.button(t("ui.stop"), type="primary"):
-        stop_recording(settings, live)
-        st.rerun()
+    left, right = st.columns([3, 2], gap="large")
+    with left:
+        st.markdown(ui.steps([t("ui.step1"), t("ui.step2"), t("ui.step3")]), unsafe_allow_html=True)
+        consent = st.checkbox(t("ui.consent"))
+        if st.button(
+            t("ui.start"),
+            type="primary",
+            disabled=not consent,
+            icon=":material/radio_button_checked:",
+        ):
+            start_recording(settings)
+            st.rerun()
+    with right:
+        st.info(t("ui.record_intro"), icon=":material/headphones:")
+    last = st.session_state.get("last_session")
+    if last and Path(last).is_dir():
+        st.divider()
+        show_meeting(Path(last), "rec", settings)
 
 
 def start_recording(settings: Settings) -> None:
@@ -250,7 +399,7 @@ def start_recording(settings: Settings) -> None:
             state.worker.submit(ch, info)
 
     def on_text(ch, seg, tr, cached) -> None:
-        holder["s"].lines.extend(s.render() for s in tr.segments)
+        holder["s"].segments.extend(tr.segments)
 
     rec = Recorder(settings, backend, on_segment=on_audio)
     worker = LiveTranscriber(settings, rec.session_dir, on_segment=on_text)
@@ -268,13 +417,28 @@ def start_recording(settings: Settings) -> None:
 @st.fragment(run_every=1.0)
 def live_panel(live: LiveState) -> None:
     rec, worker = live.recorder, live.worker
-    c1, c2, c3, c4 = st.columns(4)
-    c1.metric(t("ui.elapsed"), format_ts(rec.elapsed()))
-    c2.metric(t("ui.segments"), f"{live.counts['mic']} / {live.counts['system']}")
-    c3.metric(t("ui.transcribed"), worker.done if worker else "-")
-    c4.metric(t("ui.queued"), worker.pending if worker else "-")
+    st.markdown(
+        f'<div class="ma-rec"><span class="dot"></span>{t("ui.recording_badge")} · '
+        f"{format_ts(rec.elapsed())}</div>",
+        unsafe_allow_html=True,
+    )
+    st.markdown(
+        ui.stats(
+            [
+                (t("ui.elapsed"), format_ts(rec.elapsed())),
+                (t("ui.segments"), f"{live.counts['mic']} / {live.counts['system']}"),
+                (t("ui.transcribed"), str(worker.done) if worker else "—"),
+                (t("ui.queued"), str(worker.pending) if worker else "—"),
+            ]
+        ),
+        unsafe_allow_html=True,
+    )
     st.caption(t("ui.live_preview"))
-    st.code("\n".join(live.lines[-12:]) or "…", language=None)
+    segs = sorted(live.segments, key=lambda s: s.start)[-14:]
+    st.markdown(
+        ui.transcript_html(segs) or ui.empty("…"),
+        unsafe_allow_html=True,
+    )
 
 
 def stop_recording(settings: Settings, live: LiveState) -> None:
@@ -293,10 +457,11 @@ def stop_recording(settings: Settings, live: LiveState) -> None:
         ready = time.perf_counter() - stopped_at
         status.update(label=t("record.ready", seconds=ready), state="complete")
     run_analysis(settings, transcript, live.session_dir)
-    st.session_state.last_timings = {
+    timings = st.session_state.setdefault("timings", {})
+    timings[str(live.session_dir)] = {
         "stop_to_transcript": ready,
         "stop_to_summary": time.perf_counter() - stopped_at,
-        **st.session_state.get("last_timings", {}),
+        **timings.get(str(live.session_dir), {}),
     }
     st.session_state.last_session = str(live.session_dir)
 
@@ -304,57 +469,70 @@ def stop_recording(settings: Settings, live: LiveState) -> None:
 def file_tab(settings: Settings) -> None:
     from meeting_agent.pipeline import transcribe_file
 
-    up = st.file_uploader(t("ui.upload"), type=AUDIO_TYPES)
-    if up is None:
-        return
-    if not st.button(t("ui.process"), type="primary"):
-        return
-    upload_dir = settings.data_dir / "uploads"
-    upload_dir.mkdir(parents=True, exist_ok=True)
-    path = upload_dir / Path(up.name).name
-    path.write_bytes(up.getbuffer())
-    bar = st.progress(0.0, text=t("transcribe.progress"))
+    up = st.file_uploader(t("ui.upload"), type=AUDIO_TYPES, help=t("ui.file_hint"))
+    if up is not None and st.button(
+        t("ui.process"), type="primary", icon=":material/auto_awesome:"
+    ):
+        upload_dir = settings.data_dir / "uploads"
+        upload_dir.mkdir(parents=True, exist_ok=True)
+        path = upload_dir / Path(up.name).name
+        path.write_bytes(up.getbuffer())
+        bar = st.progress(0.0, text=t("transcribe.progress"))
 
-    def on_progress(done: float, total: float) -> None:
-        bar.progress(
-            min(1.0, done / total) if total else 0.0,
-            text=f"{t('transcribe.progress')}: {done:.0f}/{total:.0f} s",
-        )
+        def on_progress(done: float, total: float) -> None:
+            bar.progress(
+                min(1.0, done / total) if total else 0.0,
+                text=f"{t('transcribe.progress')}: {done:.0f}/{total:.0f} s",
+            )
 
-    transcript, out_dir, _ = transcribe_file(path, settings, progress=on_progress)
-    bar.empty()
-    run_analysis(settings, transcript, out_dir)
-    st.session_state.last_file_session = str(out_dir)
-    show_results(out_dir)
+        transcript, out_dir, _ = transcribe_file(path, settings, progress=on_progress)
+        bar.empty()
+        run_analysis(settings, transcript, out_dir)
+        st.session_state.file_session = str(out_dir)
+    last = st.session_state.get("file_session")
+    if last and Path(last).is_dir():
+        st.divider()
+        show_meeting(Path(last), "file", settings)
 
 
 def sessions_tab(settings: Settings) -> None:
     entries = list_sessions(settings)
     if not entries:
-        st.info(t("ui.no_sessions"))
+        st.markdown(ui.empty(t("ui.no_sessions")), unsafe_allow_html=True)
         return
-    labels = {e.label: e for e in entries}
-    choice = st.selectbox(t("ui.pick_session"), list(labels))
-    entry = labels[choice]
-    if entry.has_transcript and st.button(t("ui.reanalyze")):
-        tr = load_transcript(entry.path)
-        if tr is not None:
-            run_analysis(settings, tr, entry.path)
-    elif entry.recorded and not entry.has_transcript and st.button(t("ui.transcribe_session")):
-        from meeting_agent.transcribe.session import build_session_transcript
+    lang = settings.ui_language
+    by_name = {e.name: e for e in entries}
+    choice = st.selectbox(
+        t("ui.pick_session"),
+        list(by_name),
+        format_func=lambda name: by_name[name].label(lang),
+        key="pick_session",
+    )
+    entry = by_name[choice]
+    if entry.recorded and not entry.has_transcript:
+        if st.button(t("ui.transcribe_session"), type="primary"):
+            from meeting_agent.transcribe.session import build_session_transcript
 
-        with st.spinner(t("transcribe.progress")):
-            build_session_transcript(entry.path, settings)
-        st.rerun()
-    show_results(entry.path)
+            with st.spinner(t("transcribe.progress")):
+                build_session_transcript(entry.path, settings)
+            st.rerun()
+        return
+    show_meeting(entry.path, "hist", settings)
 
 
 def main() -> None:
     st.set_page_config(page_title="Meeting Agent", page_icon="🎙️", layout="wide")
     settings = current_settings()
+    st.markdown(ui.CSS, unsafe_allow_html=True)
     sidebar(settings)
-    st.title(t("ui.title"))
-    tabs = st.tabs([t("ui.tab_record"), t("ui.tab_file"), t("ui.tab_sessions")])
+    st.markdown(ui.hero(t("ui.title"), t("ui.tagline")), unsafe_allow_html=True)
+    tabs = st.tabs(
+        [
+            f":material/mic: {t('ui.tab_record')}",
+            f":material/upload_file: {t('ui.tab_file')}",
+            f":material/folder_open: {t('ui.tab_sessions')}",
+        ]
+    )
     with tabs[0]:
         record_tab(settings)
     with tabs[1]:

@@ -3,7 +3,7 @@ results produced by older prompts are not reused."""
 
 from __future__ import annotations
 
-PROMPT_VERSION = "2026-12-16.6"
+PROMPT_VERSION = "2026-12-16.9"
 
 _EXAMPLE_TR = (
     "ÖRNEK GİRİŞ:\n"
@@ -112,28 +112,34 @@ SUPERSEDE_SYSTEM: dict[str, str] = {
     ),
 }
 
+# The decisions and action items are shown in their own sections, so the summary only
+# tells the story of the meeting. Notes are given as one flat list: with labelled blocks
+# ("Kararlar:", "Görevler:") qwen2.5:3b copied the blocks instead of writing prose.
 SUMMARY_SYSTEM: dict[str, str] = {
     "tr": (
-        "Sana bir toplantıdan çıkarılmış notlar, kararlar ve görevler verilecek. Toplantıda "
-        "NELERİN konuşulduğunu ve NE kararlaştırıldığını anlatan kısa, akıcı bir Türkçe özet "
-        "yaz (3-6 cümle). Somut ol: konuları, kararları ve kimin ne yapacağını yaz. "
-        "Sadece verilen bilgileri kullan; sayıları ve isimleri aynen koru, yeni bilgi ekleme. "
-        "'bölüm', 'madde', 'not' gibi kelimelerle notların kendisinden bahsetme; doğrudan "
-        "toplantıyı anlat. Başlık, madde işareti veya JSON kullanma."
+        "Sen bir toplantı tutanağı yazarısın. Sana bir toplantıdan çıkarılmış notlar "
+        "verilecek. Toplantıyı anlatan TEK bir paragraf yaz (en fazla 3 cümle, düzgün "
+        "Türkçe): hangi konular konuşuldu ve sonuçta ne oldu. Aynı bilgiyi tekrar etme. "
+        "Sadece notlardaki bilgileri kullan; "
+        "isimleri, sayıları ve tarihleri aynen koru, yeni bilgi ekleme. Olumsuz kararları "
+        "olumsuz yaz. Başlık, madde işareti, kalın yazı veya liste KULLANMA; sadece düz metin."
     ),
     "en": (
-        "You get notes, decisions and tasks extracted from one meeting. Write a short, "
-        "fluent summary (3-6 sentences) of WHAT was discussed and WHAT was decided. Be "
-        "concrete: topics, decisions and who will do what. Use only the given information; "
-        "keep numbers and names exactly. Do not talk about the notes themselves ('parts', "
-        "'bullets'); describe the meeting directly. No headings, bullets or JSON."
+        "You write meeting minutes. You get notes extracted from one meeting. Write ONE "
+        "paragraph (at most 3 sentences) telling what was discussed and what came out of it. "
+        "Do not repeat yourself. Use "
+        "only the notes; keep names, numbers and dates exactly; add nothing. Keep negative "
+        "decisions negative. No headings, bullets, bold text or lists: plain prose only."
     ),
 }
 
 SUMMARY_USER: dict[str, str] = {
-    "tr": "Konuşulanlar:\n{bullets}\n\nKararlar:\n{decisions}\n\nGörevler:\n{actions}",
-    "en": "Discussed:\n{bullets}\n\nDecisions:\n{decisions}\n\nTasks:\n{actions}",
+    "tr": "Notlar:\n{notes}\n\nBu toplantıyı tek paragrafta anlat.",
+    "en": "Notes:\n{notes}\n\nDescribe this meeting in one paragraph.",
 }
+
+DECISION_NOTE: dict[str, str] = {"tr": "Karar: {text}", "en": "Decision: {text}"}
+TASK_NOTE: dict[str, str] = {"tr": "Görev: {text}", "en": "Task: {text}"}
 
 
 def pick(table: dict[str, str], lang: str) -> str:
