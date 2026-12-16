@@ -54,6 +54,7 @@ MESSAGES: dict[str, dict[str, str]] = {
             "Yerel olarak üretildi · model: {model} · {windows} bölüm · {calls} LLM çağrısı · "
             "{rejected} doğrulanamayan öğe/alan elendi"
         ),
+        "analyze.number_warning": "transkriptte geçmeyen sayı: {n}",
         "analyze.windows": "Bölümler analiz ediliyor",
         "analyze.supersede": "Çelişen kararlar kontrol ediliyor...",
         "analyze.summary": "Özet yazılıyor:",
@@ -71,6 +72,9 @@ MESSAGES: dict[str, dict[str, str]] = {
         ),
         "record.recovered": "Oturum kurtarıldı: {path} ({duration:.1f} sn ses)",
         "record.no_device": "Ses cihazı hatası: {error}",
+        "record.live": "yazıya dökülen: {done}, sırada: {pending}",
+        "record.ready": "Durdurduktan {seconds:.1f} sn sonra transkript hazır.",
+        "session.transcribed": "{fresh} segment şimdi yazıya döküldü; transkript: {path}",
     },
     "en": {
         "speaker.me": "Me",
@@ -113,6 +117,7 @@ MESSAGES: dict[str, dict[str, str]] = {
             "Generated locally · model: {model} · {windows} parts · {calls} LLM calls · "
             "{rejected} ungrounded items/fields dropped"
         ),
+        "analyze.number_warning": "number not in transcript: {n}",
         "analyze.windows": "Analyzing parts",
         "analyze.supersede": "Checking for contradicting decisions...",
         "analyze.summary": "Writing summary:",
@@ -130,6 +135,9 @@ MESSAGES: dict[str, dict[str, str]] = {
         ),
         "record.recovered": "Session recovered: {path} ({duration:.1f} s of audio)",
         "record.no_device": "Audio device error: {error}",
+        "record.live": "transcribed: {done}, queued: {pending}",
+        "record.ready": "Transcript ready {seconds:.1f} s after stopping.",
+        "session.transcribed": "{fresh} segment(s) transcribed now; transcript: {path}",
     },
 }
 

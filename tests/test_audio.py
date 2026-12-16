@@ -59,6 +59,34 @@ def test_writer_rolls_segments_and_reports(tmp_path):
     assert not list((tmp_path / "mic").glob("*.part"))
 
 
+def test_writer_cuts_at_first_quiet_frame(tmp_path):
+    closed = []
+    w = SegmentWriter(tmp_path / "m", tmp_path, SR, 1.0, closed.append, max_extra_seconds=2.0)
+    loud = np.full(int(1.3 * SR), 3000, dtype="<i2")  # speech running past the 1 s mark
+    quiet = np.zeros(SR, dtype="<i2")
+    w.write(np.concatenate([loud, quiet]))
+    w.close()
+    # first segment ends 20 ms into the pause, not in the middle of the "word"
+    assert closed[0].duration == pytest.approx(1.32, abs=0.001)
+    assert closed[1].start == closed[0].duration
+
+
+def test_writer_extension_is_capped(tmp_path):
+    closed = []
+    w = SegmentWriter(tmp_path / "m", tmp_path, SR, 1.0, closed.append, max_extra_seconds=0.5)
+    w.write(np.full(3 * SR, 3000, dtype="<i2"))  # never quiet
+    w.close()
+    assert [c.duration for c in closed] == pytest.approx([1.5, 1.5])
+
+
+def test_writer_silence_cuts_exactly_on_time(tmp_path):
+    closed = []
+    w = SegmentWriter(tmp_path / "m", tmp_path, SR, 1.0, closed.append, max_extra_seconds=5.0)
+    w.pad_to(int(2.5 * SR))
+    w.close()
+    assert [c.duration for c in closed] == pytest.approx([1.02, 1.02, 0.46])
+
+
 def test_writer_part_file_is_valid_while_open(tmp_path):
     w = SegmentWriter(tmp_path / "mic", tmp_path, SR, 10.0)
     w.write(np.ones(SR, dtype="<i2"))
@@ -195,6 +223,7 @@ class FakeBackend:
 
 def test_recorder_two_aligned_channels(settings, tmp_path):
     settings.audio.segment_seconds = 1.0
+    settings.audio.segment_max_extra_seconds = 0.0
     clock = FakeClock()
     backend = FakeBackend()
     events = []
@@ -237,6 +266,7 @@ def test_recorder_two_aligned_channels(settings, tmp_path):
 
 def test_recover_session_after_crash(settings, tmp_path):
     settings.audio.segment_seconds = 1.0
+    settings.audio.segment_max_extra_seconds = 0.0
     clock = FakeClock()
     backend = FakeBackend()
     rec = Recorder(settings, backend, session_dir=tmp_path / "s", clock=clock)

@@ -2,8 +2,9 @@
 
 Audio callbacks only enqueue raw bytes with their arrival time; one worker thread does all
 processing (downmix, resample, gap filling, WAV writing), so the PortAudio threads never
-block. Segments are closed every ``segment_seconds`` on a shared session clock, so segment
-``k`` of both channels covers the same time span.
+block. Both channels are kept on one session clock (silence is padded), and every segment
+records its start time on that clock. Segments close after ``segment_seconds`` at the next
+quiet moment (at most ``segment_max_extra_seconds`` later).
 """
 
 from __future__ import annotations
@@ -108,6 +109,7 @@ class Recorder:
                 a.sample_rate,
                 a.segment_seconds,
                 on_closed=lambda info, n=name: self._segment_closed(n, info),
+                max_extra_seconds=a.segment_max_extra_seconds,
             )
             self._procs[name] = ChannelProcessor(writer, dev.rate, dev.channels, a.sample_rate)
             self._streams[name] = self.backend.open(
@@ -207,20 +209,24 @@ def recover_session(session_dir: Path) -> SessionMeta:
                 log.warning("unrecoverable segment %s: %s", part, exc)
                 continue
             part.replace(final)
+        # Segments are contiguous on the session clock: start = sum of previous durations.
+        by_file = {s.file: s for s in ch.segments}
+        rebuilt: list[AudioSegmentInfo] = []
+        start = 0.0
         for wav in sorted(cdir.glob("*.wav")):
             rel = wav.relative_to(session_dir).as_posix()
             if rel in known:
-                continue
-            duration = repair_wav(wav)
-            if duration <= 0:
-                continue
-            index = int(wav.stem)
-            ch.segments.append(
-                AudioSegmentInfo(
-                    index=index, file=rel, start=index * meta.segment_seconds, duration=duration
+                seg = by_file[rel]
+            else:
+                duration = repair_wav(wav)
+                if duration <= 0:
+                    continue
+                seg = AudioSegmentInfo(
+                    index=int(wav.stem), file=rel, start=start, duration=duration
                 )
-            )
-        ch.segments.sort(key=lambda s: s.index)
+            rebuilt.append(seg)
+            start = seg.start + seg.duration
+        ch.segments = rebuilt
     meta.duration = max(
         (s.start + s.duration for ch in meta.channels.values() for s in ch.segments), default=0.0
     )

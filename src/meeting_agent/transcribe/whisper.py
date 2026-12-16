@@ -126,19 +126,16 @@ class WhisperTranscriber:
     def load(self) -> None:
         if self._model is not None:
             return
-        factory = self._factory
-        if factory is None:
-            register_cuda_dlls()
-            from faster_whisper import WhisperModel
-
-            factory = WhisperModel
         kwargs: dict[str, Any] = {"device": self.device, "compute_type": self.compute_type}
         if self.settings.cpu_threads:
             kwargs["cpu_threads"] = self.settings.cpu_threads
         if self.settings.download_root:
             kwargs["download_root"] = str(self.settings.download_root)
         t0 = time.perf_counter()
-        self._model = factory(self.settings.model_size, **kwargs)
+        if self._factory is not None:
+            self._model = self._factory(self.settings.model_size, **kwargs)
+        else:
+            self._model = self._load_real(kwargs)
         self.load_seconds = time.perf_counter() - t0
         log.info(
             "whisper loaded: %s on %s/%s in %.2f s",
@@ -148,6 +145,28 @@ class WhisperTranscriber:
             self.load_seconds,
             extra={"model": self.settings.model_size, "seconds": round(self.load_seconds, 3)},
         )
+
+    def _load_real(self, kwargs: dict[str, Any]) -> Any:
+        """Load from the local cache only; never contact the Hub when the model is present.
+
+        Without ``local_files_only`` faster-whisper asks Hugging Face for the latest revision
+        on every load, i.e. a network call at runtime. Download happens only when the model is
+        missing and ``allow_download`` is on (one-time setup).
+        """
+        register_cuda_dlls()
+        os.environ.setdefault("HF_HUB_DISABLE_TELEMETRY", "1")
+        from faster_whisper import WhisperModel
+
+        try:
+            return WhisperModel(self.settings.model_size, local_files_only=True, **kwargs)
+        except Exception as exc:  # huggingface_hub raises various "not cached" errors
+            if not self.settings.allow_download:
+                raise RuntimeError(
+                    f"Whisper model {self.settings.model_size!r} is not in the local cache and "
+                    "whisper.allow_download is false"
+                ) from exc
+            log.warning("model %s not cached; downloading once", self.settings.model_size)
+            return WhisperModel(self.settings.model_size, **kwargs)
 
     def close(self) -> None:
         """Release the model (and its VRAM)."""

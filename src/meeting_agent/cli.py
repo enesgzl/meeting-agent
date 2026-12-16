@@ -110,15 +110,20 @@ def transcribe(
     speaker: str | None = typer.Option(None, help="Speaker label for all segments"),
     force: bool = typer.Option(False, help="Ignore cache and re-transcribe"),
 ) -> None:
-    """Transcribe an audio file locally with faster-whisper."""
+    """Transcribe an audio file (or a recorded session directory) with faster-whisper."""
     from rich.progress import BarColumn, Progress, TextColumn, TimeElapsedColumn
 
     from meeting_agent.pipeline import TRANSCRIPT_JSON, transcribe_file
 
-    _require_file(audio)
     settings = _settings(ctx)
     _apply_whisper_overrides(settings, model, language, device, compute_type)
     timings = Timings()
+    if _is_session(audio):
+        transcript = _transcribe_session(settings, audio, timings)
+        console.print(escape(transcript.render()))
+        _print_timings(timings.as_dict())
+        return
+    _require_file(audio)
     with Progress(
         TextColumn("{task.description}"),
         BarColumn(),
@@ -145,6 +150,33 @@ def transcribe(
     console.print(escape(transcript.render()))
     if not cached:
         _print_timings(timings.as_dict())
+
+
+def _is_session(path: Path) -> bool:
+    from meeting_agent.audio.recorder import SESSION_JSON
+
+    return path.is_dir() and (path / SESSION_JSON).is_file()
+
+
+def _transcribe_session(
+    settings: Settings, session_dir: Path, timings: Timings, segmenter=None
+) -> Transcript:
+    """Transcribe whatever is not cached yet, release Whisper, merge channels."""
+    from meeting_agent.pipeline import TRANSCRIPT_JSON
+    from meeting_agent.schemas import format_ts
+    from meeting_agent.transcribe.session import build_session_transcript
+
+    def on_segment(ch, seg, tr, cached) -> None:
+        if not cached:
+            console.print(
+                escape(f"  {ch} #{seg.index} [{format_ts(seg.start)}]: {len(tr.segments)} seg")
+            )
+
+    transcript, fresh = build_session_transcript(
+        session_dir, settings, segmenter=segmenter, on_segment=on_segment, timings=timings
+    )
+    console.print(t("session.transcribed", fresh=fresh, path=str(session_dir / TRANSCRIPT_JSON)))
+    return transcript
 
 
 def _load_transcript(path: Path, settings: Settings) -> tuple[Transcript, Path]:
@@ -188,7 +220,7 @@ def _run_analysis(
     def on_window_done(wa, cached: bool) -> None:
         tag = " (cache)" if cached else ""
         console.print(
-            f"  [{wa.index + 1}/{state['total']}] {format_ts(wa.start)}-{format_ts(wa.end)}: "
+            f"  \\[{wa.index + 1}/{state['total']}] {format_ts(wa.start)}-{format_ts(wa.end)}: "
             f"{len(wa.decisions)} decision(s), {len(wa.action_items)} action(s), "
             f"{len(wa.rejected)} rejected{tag}"
             + (f" [red]{escape(wa.error)}[/]" if wa.error else "")
@@ -249,11 +281,14 @@ def process(
     language: str | None = typer.Option(None, help="Language code or 'auto'"),
     force: bool = typer.Option(False, help="Ignore all caches"),
 ) -> None:
-    """Transcribe, release Whisper, then analyze: the full offline pipeline."""
+    """Transcribe, release Whisper, then analyze: the full offline pipeline.
+
+    AUDIO can be an audio file or a session directory created by `record`."""
     from meeting_agent.analyze.llm import OllamaClient
     from meeting_agent.pipeline import transcribe_file
 
-    _require_file(audio)
+    if not _is_session(audio):
+        _require_file(audio)
     settings = _settings(ctx)
     _apply_whisper_overrides(settings, whisper_model, language, None, None)
     if model:
@@ -266,10 +301,13 @@ def process(
         with timings.stage("llm_unload"):
             llm.unload()
     with timings.stage("transcribe_total"):
-        transcript, out_dir, _ = transcribe_file(
-            audio, settings, out, force=force, timings=timings
-        )  # model released inside, even on error
-    console.print(t("transcribe.saved", path=str(out_dir)))
+        if _is_session(audio):
+            transcript, out_dir = _transcribe_session(settings, audio, timings), out or audio
+        else:
+            transcript, out_dir, _ = transcribe_file(
+                audio, settings, out, force=force, timings=timings
+            )  # model released inside, even on error
+            console.print(t("transcribe.saved", path=str(out_dir)))
     _run_analysis(settings, transcript, out_dir, force, timings)
     _print_timings(timings.as_dict())
 
@@ -307,33 +345,54 @@ def record(
     duration: float | None = typer.Option(None, help="Stop after N seconds (default: Ctrl+C)"),
     mic: str | None = typer.Option(None, help="Microphone name substring"),
     loopback: str | None = typer.Option(None, help="Output device name substring"),
+    live: bool = typer.Option(True, help="Transcribe finished segments while recording"),
+    analyze: bool = typer.Option(True, help="Summarize with the local LLM after stopping"),
+    whisper_model: str | None = typer.Option(None, "--whisper-model", help="Whisper size"),
 ) -> None:
-    """Record microphone + system audio into crash-safe 16 kHz segments."""
+    """Record microphone + system audio; transcribe live; summarize after stopping."""
     import time
 
     from rich.live import Live
     from rich.panel import Panel
 
+    from meeting_agent.analyze.llm import OllamaClient
     from meeting_agent.audio.devices import AudioDeviceError
     from meeting_agent.audio.recorder import Recorder
     from meeting_agent.schemas import format_ts
+    from meeting_agent.transcribe.session import LiveTranscriber
 
     settings = _settings(ctx)
     if mic:
         settings.audio.mic_device = mic
     if loopback:
         settings.audio.loopback_device = loopback
+    _apply_whisper_overrides(settings, whisper_model, None, None, None)
+    timings = Timings()
+    if live:  # 4 GB VRAM: Whisper will sit on the GPU, so the LLM must not.
+        llm = OllamaClient(settings.llm)
+        if llm.loaded_models():
+            llm.unload()
+
     backend = _audio_backend()
     counts = {"mic": 0, "system": 0}
-    rec = Recorder(
-        settings, backend, on_segment=lambda ch, info: counts.__setitem__(ch, counts[ch] + 1)
-    )
+    worker: LiveTranscriber | None = None
+
+    def on_audio_segment(ch: str, info) -> None:
+        counts[ch] += 1
+        if worker is not None:
+            worker.submit(ch, info)
+
+    rec = Recorder(settings, backend, on_segment=on_audio_segment)
+    if live:
+        worker = LiveTranscriber(settings, rec.session_dir)
     try:
         try:
             meta = rec.start()
         except AudioDeviceError as exc:
             console.print(f"[red]{escape(t('record.no_device', error=str(exc)))}[/]")
             raise typer.Exit(4) from exc
+        if worker is not None:
+            worker.start(meta.channels)
         console.print(
             Panel(
                 f"[bold]{escape(t('recording.started'))}[/]\n\n"
@@ -349,27 +408,45 @@ def record(
             )
         )
         try:
-            with Live(console=console, refresh_per_second=2) as live:
+            with Live(console=console, refresh_per_second=2) as status:
                 while duration is None or rec.elapsed() < duration:
-                    live.update(
-                        "[red]●[/] "
-                        + t(
-                            "record.status",
-                            elapsed=format_ts(rec.elapsed()),
-                            mic=counts["mic"],
-                            system=counts["system"],
-                        )
+                    line = t(
+                        "record.status",
+                        elapsed=format_ts(rec.elapsed()),
+                        mic=counts["mic"],
+                        system=counts["system"],
                     )
+                    if worker is not None:
+                        line += " · " + t("record.live", done=worker.done, pending=worker.pending)
+                    status.update("[red]●[/] " + escape(line))
                     time.sleep(0.25)
         except KeyboardInterrupt:
             pass
-        meta = rec.stop()
+        stopped_at = time.perf_counter()
+        meta = rec.stop()  # closes the last segments -> submitted to the worker
     finally:
         backend.close()
     console.print(t("recording.stopped"))
     if meta.channels["system"].first_data_offset is None:
         console.print(f"[yellow]{escape(t('record.silent_system'))}[/]")
     console.print(t("record.saved", path=str(rec.session_dir)))
+    if not live and not analyze:
+        return
+
+    if worker is not None:
+        # Remaining segments + merge + Whisper release, all on the worker's thread.
+        transcript = worker.finish(
+            lambda seg: _transcribe_session(settings, rec.session_dir, timings, segmenter=seg)
+        )
+    else:
+        transcript = _transcribe_session(settings, rec.session_dir, timings)
+    ready = time.perf_counter() - stopped_at
+    timings.stages["stop_to_transcript"] = ready
+    console.print(t("record.ready", seconds=ready))
+    if analyze:
+        _run_analysis(settings, transcript, rec.session_dir, False, timings)
+        timings.stages["stop_to_summary"] = time.perf_counter() - stopped_at
+    _print_timings(timings.as_dict())
 
 
 @app.command()
@@ -413,6 +490,9 @@ def benchmark(
         console.print(f"[yellow]{escape(t('benchmark.ollama_loaded', models=names))}[/]")
 
     ref_text = reference.read_text(encoding="utf-8") if reference else None
+    out = out or settings.data_dir / "benchmarks" / f"{datetime.now():%Y%m%d-%H%M%S}.json"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    created = datetime.now().isoformat(timespec="seconds")
     results = []
     for size in [m.strip() for m in models.split(",") if m.strip()]:
         run_settings = settings.model_copy(update={"whisper": settings.whisper.model_copy()})
@@ -423,19 +503,31 @@ def benchmark(
             res.wer = word_error_rate(ref_text, res.text)
         if res.error:
             console.print(f"[red]{escape(res.error)}[/]")
+        else:
+            console.print(
+                f"  load {res.load_seconds} s · transcribe {res.transcribe_seconds} s · "
+                f"RTF {res.rtf} · peak VRAM Δ {res.peak_vram_delta_mib} MiB"
+            )
         results.append(res)
+        # Save after every model so an interrupted run keeps what was measured.
+        payload = {
+            "audio": str(audio),
+            "created": created,
+            "results": [r.model_dump() for r in results],
+        }
+        out.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
 
     table = Table(title=t("benchmark.title"))
+    if results and results[0].device:
+        console.print(f"device: {results[0].device} · compute: {results[0].compute_type}")
     cols = [
         ("model", "model_size"),
-        ("device", "device"),
-        ("compute", "compute_type"),
         ("audio s", "audio_seconds"),
         ("load s", "load_seconds"),
-        ("transcribe s", "transcribe_seconds"),
+        ("run s", "transcribe_seconds"),
         ("RTF", "rtf"),
-        ("peak VRAM Δ MiB", "peak_vram_delta_mib"),
-        ("after release Δ MiB", "vram_after_release_delta_mib"),
+        ("VRAM peak Δ", "peak_vram_delta_mib"),
+        ("VRAM after Δ", "vram_after_release_delta_mib"),
         ("WER", "wer"),
     ]
     for title, _ in cols:
@@ -444,18 +536,16 @@ def benchmark(
         row = []
         for _, attr in cols:
             v = getattr(r, attr)
-            row.append("-" if v is None else (f"{v:.3f}" if isinstance(v, float) else str(v)))
+            if v is None:
+                row.append("-")
+            elif attr.endswith("_mib"):
+                row.append(f"{v:.0f} MiB")
+            elif isinstance(v, float):
+                row.append(f"{v:.3f}" if attr in ("rtf", "wer") else f"{v:.2f}")
+            else:
+                row.append(str(v))
         table.add_row(*row)
     console.print(table)
-
-    out = out or settings.data_dir / "benchmarks" / f"{datetime.now():%Y%m%d-%H%M%S}.json"
-    out.parent.mkdir(parents=True, exist_ok=True)
-    payload = {
-        "audio": str(audio),
-        "created": datetime.now().isoformat(timespec="seconds"),
-        "results": [r.model_dump() for r in results],
-    }
-    out.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
     console.print(t("benchmark.saved", path=str(out)))
 
 

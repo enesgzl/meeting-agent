@@ -2,7 +2,41 @@
 
 from __future__ import annotations
 
+from rapidfuzz import fuzz
+
 from meeting_agent.schemas import Segment, Transcript
+from meeting_agent.text import normalize
+
+ECHO_MIN_SCORE = 80.0
+ECHO_MAX_SHIFT_S = 2.0
+
+
+def drop_echo(
+    mic: list[Segment], system: list[Segment], min_score: float = ECHO_MIN_SCORE
+) -> tuple[list[Segment], list[Segment]]:
+    """Remove mic segments that repeat what the system channel said at the same time.
+
+    Without headphones the microphone also picks up the speakers (measured on the dev
+    machine), so remote speech would appear twice: once as "Diğerleri", once as "Ben".
+    Returns (kept_mic, dropped_mic).
+    """
+    kept: list[Segment] = []
+    dropped: list[Segment] = []
+    for m in mic:
+        nm = normalize(m.text)
+        if len(nm) < 8:
+            kept.append(m)
+            continue
+        # Segmentation differs between channels: one mic segment often spans two system
+        # segments, so compare against the joined system text around the same time.
+        near = [
+            normalize(s.text)
+            for s in system
+            if s.start - ECHO_MAX_SHIFT_S < m.end and m.start < s.end + ECHO_MAX_SHIFT_S
+        ]
+        echo = bool(near) and fuzz.partial_ratio(nm, " ".join(near)) >= min_score
+        (dropped if echo else kept).append(m)
+    return kept, dropped
 
 
 def merge_transcripts(*parts: Transcript) -> Transcript:

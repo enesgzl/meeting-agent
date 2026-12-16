@@ -100,18 +100,22 @@ class Transcript(BaseModel):
 # ---------------------------------------------------------------------------
 
 
+# Field order matters: constrained decoding follows it, so the model first points at a
+# transcript line and copies the quote, and only then writes the item grounded on it.
+
+
 class LLMDecision(BaseModel):
-    text: str
+    line: int | None = None  # "L<n>" line number in the window shown to the model
     evidence_quote: str
-    timestamp: str | None = None
+    text: str
 
 
 class LLMActionItem(BaseModel):
+    line: int | None = None
+    evidence_quote: str
     task: str
     owner: str | None = None
     due: str | None = None
-    evidence_quote: str
-    timestamp: str | None = None
 
 
 class LLMWindowOutput(BaseModel):
@@ -143,6 +147,7 @@ class Decision(BaseModel):
     window: int | None = None
     superseded_by: int | None = None  # index into MeetingAnalysis.decisions
     note: str | None = None
+    warnings: list[str] = Field(default_factory=list)  # e.g. number not in transcript
 
 
 class ActionItem(BaseModel):
@@ -154,6 +159,7 @@ class ActionItem(BaseModel):
     evidence_score: float | None = None
     window: int | None = None
     changes: list[str] = Field(default_factory=list)  # flagged owner/due changes
+    warnings: list[str] = Field(default_factory=list)
 
 
 class RejectedItem(BaseModel):

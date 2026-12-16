@@ -16,6 +16,7 @@ from typing import Any
 from pydantic import BaseModel
 
 from meeting_agent.config import WhisperSettings
+from meeting_agent.text import normalize as normalize_text
 
 
 class BenchmarkResult(BaseModel):
@@ -23,6 +24,7 @@ class BenchmarkResult(BaseModel):
     device: str | None = None
     compute_type: str | None = None
     audio_seconds: float | None = None
+    download_seconds: float | None = None  # model fetch/cache check, not part of load
     load_seconds: float | None = None
     transcribe_seconds: float | None = None
     rtf: float | None = None
@@ -42,7 +44,18 @@ def _worker(settings_json: str, audio: str, queue: Any) -> None:
     settings = WhisperSettings.model_validate_json(settings_json)
     out: dict[str, Any] = {"model_size": settings.model_size}
     try:
-        samples = load_audio(audio)  # decode outside the timed region
+        from faster_whisper.utils import download_model
+
+        # Download (if needed) outside the timed region so load_seconds is a pure load.
+        t_dl = time.perf_counter()
+        try:
+            download_model(
+                settings.model_size, local_files_only=True, cache_dir=settings.download_root
+            )
+        except Exception:
+            download_model(settings.model_size, cache_dir=settings.download_root)
+        out["download_seconds"] = round(time.perf_counter() - t_dl, 2)
+        samples = load_audio(audio)  # decode outside the timed region too
         with VramSampler() as sampler:
             tr = WhisperTranscriber(settings)
             out.update(device=tr.device, compute_type=tr.compute_type)
@@ -89,12 +102,3 @@ def word_error_rate(reference: str, hypothesis: str) -> float | None:
     except ImportError:
         return None
     return float(jiwer.wer(normalize_text(reference), normalize_text(hypothesis)))
-
-
-def normalize_text(text: str) -> str:
-    """Lowercase (Turkish-aware for I/İ), strip punctuation, collapse whitespace."""
-    import re
-
-    text = text.replace("I", "ı").replace("İ", "i").lower()
-    text = re.sub(r"[^\w\s]", " ", text)
-    return " ".join(text.split())

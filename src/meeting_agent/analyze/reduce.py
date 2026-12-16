@@ -5,7 +5,6 @@ from __future__ import annotations
 from pydantic import ValidationError
 from rapidfuzz import fuzz
 
-from meeting_agent.analyze.evidence import normalize
 from meeting_agent.analyze.llm import LLMClient, TokenFn
 from meeting_agent.analyze.prompts import SUMMARY_SYSTEM, SUMMARY_USER, SUPERSEDE_SYSTEM, pick
 from meeting_agent.logging_utils import get_logger
@@ -16,6 +15,7 @@ from meeting_agent.schemas import (
     WindowAnalysis,
     format_ts,
 )
+from meeting_agent.text import normalize
 
 log = get_logger("reduce")
 
@@ -103,6 +103,22 @@ def dedupe_actions(items: list[ActionItem]) -> list[ActionItem]:
     return kept
 
 
+STEM_LEN = 5  # crude Turkish stemming: compare word prefixes ("yayın", "yayını")
+_STOPWORDS = {
+    "olarak", "olacak", "yapılacak", "edilecek", "karar", "verildi", "şimdilik",
+    "sonra", "önce", "bunu", "şunu", "için", "gibi", "kadar", "daha",
+}  # fmt: skip
+
+
+def _stems(text: str) -> set[str]:
+    return {w[:STEM_LEN] for w in normalize(text).split() if len(w) >= 4 and w not in _STOPWORDS}
+
+
+def share_topic(a: str, b: str) -> bool:
+    """At least one content word stem in common."""
+    return bool(_stems(a) & _stems(b))
+
+
 def resolve_superseded(decisions: list[Decision], client: LLMClient, lang: str) -> list[Decision]:
     """One bounded LLM call to flag decisions changed later in the meeting."""
     if len(decisions) < 2:
@@ -124,6 +140,10 @@ def resolve_superseded(decisions: list[Decision], client: LLMClient, lang: str) 
         valid = 0 <= s.old_id < s.new_id < len(decisions)
         if not valid or decisions[s.old_id].superseded_by is not None:
             log.info("ignoring invalid supersede pair %s", s.model_dump())
+            continue
+        if not share_topic(decisions[s.old_id].text, decisions[s.new_id].text):
+            # Small models pair unrelated decisions; a change must be about the same thing.
+            log.info("ignoring supersede pair without shared topic %s", s.model_dump())
             continue
         decisions[s.old_id].superseded_by = s.new_id
         decisions[s.old_id].note = s.reason.strip() or None

@@ -88,6 +88,115 @@ def test_mentioned_in_and_parse_ts():
     assert parse_ts("yarın") is None
 
 
+def test_clean_quote_strips_copied_markers():
+    from meeting_agent.text import clean_quote
+
+    assert clean_quote("[00:01:40] Ben: Zaman aşımını çıkarıyoruz.") == "Zaman aşımını çıkarıyoruz."
+    assert clean_quote("L12 Diğerleri: Ayşe hazırlasın") == "Ayşe hazırlasın"
+    assert clean_quote('"Sunumu da ben yaparım"') == "Sunumu da ben yaparım"
+    assert clean_quote("Saat 14:30'da başlayalım") == "Saat 14:30'da başlayalım"
+
+
+def test_numbers_in_turkish_words_and_digits():
+    from meeting_agent.text import numbers_in
+
+    assert 15 in numbers_in("zaman aşımını on beş saniyeye çıkarıyoruz")
+    assert {24} <= numbers_in("yirmi dört Ocak Cuma")
+    assert 210 in numbers_in("iki yüz on talep geldi")
+    assert 20 in numbers_in("maliyetler %20 arttı")
+    assert 20 in numbers_in("yüzde yirmi arttı")
+    assert numbers_in("onu bin kere söyledim") == set()  # "onu"/"bin" are not numbers here
+
+
+def _window(lines: list[tuple[str, str]]):
+    from meeting_agent.analyze.chunking import Window
+
+    segs = [
+        Segment(start=i * 10.0, end=i * 10.0 + 9, text=text, speaker=spk)
+        for i, (spk, text) in enumerate(lines)
+    ]
+    return Window(0, 0.0, len(lines) * 10.0, segs)
+
+
+def test_grounding_owner_rules_numbers_and_timestamps():
+    from meeting_agent.analyze.extract import ground_window
+    from meeting_agent.schemas import LLMWindowOutput
+
+    w = _window(
+        [
+            ("Ben", "Herkese merhaba."),
+            ("Diğerleri", "Zaman aşımını on beş saniyeye çıkaralım."),
+            ("Diğerleri", "Murat e-posta gecikmesini analiz etsin."),
+            ("Ben", "Mağaza açıklamalarını da ben güncellerim."),
+            ("Diğerleri", "Bir de Elif raporu cumaya kadar bitirsin."),
+        ]
+    )
+    raw = LLMWindowOutput.model_validate(
+        {
+            "decisions": [
+                {
+                    "line": 2,
+                    "evidence_quote": "[00:00:10] Diğerleri: Zaman aşımını on beş "
+                    "saniyeye çıkaralım",
+                    "text": "Zaman aşımı 30 saniyeye çıkarılacak",
+                },
+            ],
+            "action_items": [
+                {
+                    "line": 3,
+                    "evidence_quote": "Murat e-posta gecikmesini analiz etsin",
+                    "task": "Gecikmeyi analiz et",
+                    "owner": "Ben",
+                    "due": "yarın",
+                },
+                {
+                    "line": 4,
+                    "evidence_quote": "Mağaza açıklamalarını da ben güncellerim",
+                    "task": "Açıklamaları güncelle",
+                    "owner": "Ben",
+                },
+                {
+                    "line": 2,
+                    "evidence_quote": "Zaman aşımını on beş saniyeye çıkaralım",
+                    "task": "Zaman aşımını 15 saniyeye çıkar",
+                    "owner": "Diğerleri",
+                },
+                {
+                    "line": 5,
+                    "evidence_quote": "Elif raporu cumaya kadar bitirsin",
+                    "task": "Raporu bitir",
+                    "owner": "Murat",
+                    "due": "cuma",
+                },
+            ],
+        }
+    )
+    res = ground_window(w, raw, min_score=80, lang="tr")
+    (dec,) = res.decisions
+    assert dec.timestamp == 10.0  # from the matched line, not from the model
+    assert dec.evidence_quote.startswith("Zaman aşımını")  # copied prefix removed
+    assert dec.warnings == ["transkriptte geçmeyen sayı: 30"]
+    a_murat, a_me, a_group, a_elif = res.action_items
+    assert a_murat.owner is None  # "Ben" did not say that line
+    assert a_murat.due is None  # "yarın" never said
+    assert a_me.owner == "Ben"
+    assert a_group.owner is None and a_group.warnings == []  # 15 == "on beş"
+    assert a_elif.owner is None  # Murat is in the window, but not near this evidence
+    assert a_elif.due == "cuma"
+    reasons = sorted(r.reason for r in res.rejected)
+    assert "'me' did not say the evidence line" in reasons
+    assert "group label is not an owner" in reasons
+    assert "owner not near the evidence" in reasons
+
+
+def test_prompt_uses_numbered_lines(transcript, settings, tmp_path):
+    llm = ScriptedLLM()
+    analyze_transcript(transcript, settings, llm, tmp_path / "o")
+    user = llm.requests[0]["messages"][1]["content"]
+    assert "L1 Ben: Herkese merhaba" in user
+    assert "[00:00:05]" not in user
+
+
 # --- full map-reduce with scripted LLM --------------------------------------------
 
 
@@ -210,6 +319,29 @@ def test_empty_transcript(settings, tmp_path):
 
 
 # --- reduce helpers -------------------------------------------------------------------
+
+
+def test_unrelated_supersede_pairs_ignored(transcript, settings, tmp_path):
+    # model claims "timeout" was superseded by "e-mail provider": no shared topic -> ignored
+    def bogus(listing: str) -> list[dict]:
+        ids = {}
+        for line in listing.splitlines():
+            n = int(line.split(".")[0])
+            if "zaman aşımı" in line.lower():
+                ids["old"] = n
+            if "sağlayıcı" in line.lower():
+                ids["new"] = n
+        return [{"old_id": ids["old"], "new_id": ids["new"], "reason": "x"}]
+
+    analysis, _, _ = run(transcript, settings, tmp_path, llm=ScriptedLLM(supersede=bogus))
+    assert all(d.superseded_by is None for d in analysis.decisions)
+
+
+def test_share_topic():
+    from meeting_agent.analyze.reduce import share_topic
+
+    assert share_topic("Mobil yayın salı günü yapılacak", "Yayını çarşambaya aldık")
+    assert not share_topic("Hata mesajları için not alalım", "Testler yüzde doksan tamam")
 
 
 def test_consecutive_distinct_decisions_are_not_merged():

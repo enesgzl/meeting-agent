@@ -8,15 +8,11 @@ from dataclasses import dataclass
 from rapidfuzz import fuzz
 
 from meeting_agent.schemas import Segment
+from meeting_agent.text import clean_quote, normalize
+
+__all__ = ["EvidenceMatch", "match_evidence", "mentioned_in", "normalize", "parse_ts"]
 
 _TS_RE = re.compile(r"^\s*\[?(\d{1,2}):(\d{2})(?::(\d{2}))?\]?\s*$")
-
-
-def normalize(text: str) -> str:
-    """Turkish-aware lowercasing (I→ı, İ→i), punctuation stripped, whitespace collapsed."""
-    text = text.replace("I", "ı").replace("İ", "i").lower()
-    text = re.sub(r"[^\w\s]", " ", text)
-    return " ".join(text.split())
 
 
 def parse_ts(value: str | None) -> float | None:
@@ -35,12 +31,14 @@ def parse_ts(value: str | None) -> float | None:
 class EvidenceMatch:
     score: float
     segment: Segment | None  # best-matching segment (for timestamp), if any
+    index: int | None = None  # its position in the searched list
 
 
 def match_evidence(quote: str, segments: list[Segment]) -> EvidenceMatch:
     """Fuzzy-match ``quote`` against single segments and adjacent pairs (quotes can span a
-    segment boundary). Score is rapidfuzz ``partial_ratio`` on normalized text (0-100)."""
-    q = normalize(quote)
+    segment boundary). Score is rapidfuzz ``partial_ratio`` on normalized text (0-100).
+    Line markers, timestamps and speaker labels copied into the quote are ignored."""
+    q = normalize(clean_quote(quote))
     if len(q) < 4 or not segments:
         return EvidenceMatch(0.0, None)
     norm = [normalize(s.text) for s in segments]
@@ -59,19 +57,34 @@ def match_evidence(quote: str, segments: list[Segment]) -> EvidenceMatch:
     for i, seg in enumerate(segments):
         s, _ = score(norm[i])
         if s > best.score:
-            best = EvidenceMatch(s, seg)
+            best = EvidenceMatch(s, seg, i)
     for i in range(len(segments) - 1):
         s, start = score(f"{norm[i]} {norm[i + 1]}")
         if s > best.score:
             # attribute to the segment where the matched span begins
-            seg = segments[i] if start < len(norm[i]) else segments[i + 1]
-            best = EvidenceMatch(s, seg)
+            j = i if start < len(norm[i]) else i + 1
+            best = EvidenceMatch(s, segments[j], j)
     return best
 
 
 def mentioned_in(value: str, text: str, min_score: float) -> bool:
-    """Whether ``value`` (an owner or due phrase) appears in ``text`` (fuzzy)."""
-    v = normalize(value)
-    if not v:
+    """Whether every word of ``value`` (an owner or due phrase) occurs in ``text``.
+
+    Word-based, not substring-based: "yarın" must not be found inside "açıklamalarını".
+    Turkish suffixes are tolerated by prefix matching ("cuma" ~ "cumaya", "pazartesiye" ~
+    "pazartesi"); long words (6+ chars) may also match fuzzily (ASR spelling variants).
+    """
+    tokens = normalize(value).split()
+    words = normalize(text).split()
+    if not tokens or not words:
         return False
-    return fuzz.partial_ratio(v, normalize(text)) >= min_score
+
+    def found(tok: str) -> bool:
+        for w in words:
+            if w.startswith(tok) or (len(w) >= 4 and tok.startswith(w)):
+                return True
+            if len(tok) >= 6 and fuzz.ratio(tok, w[: len(tok)]) >= min_score:
+                return True
+        return False
+
+    return all(found(tok) for tok in tokens)

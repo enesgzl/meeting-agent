@@ -28,6 +28,8 @@ def to_markdown(analysis: MeetingAnalysis, title: str | None = None) -> str:
             note = f": {d.note}" if d.note else ""
             changed = t("md.superseded", lang=lang, n=d.superseded_by + 1)
             lines.append(f"   - ⚠️ {changed}{note}")
+        for w in d.warnings:
+            lines.append(f"   - ⚠️ {w}")
         lines.append(f'   - > "{d.evidence_quote}"')
     lines.append("")
 
@@ -43,8 +45,8 @@ def to_markdown(analysis: MeetingAnalysis, title: str | None = None) -> str:
         lines.append("|---|---|---|---|---|")
         for i, a in enumerate(analysis.action_items):
             task = a.task.replace("|", "\\|")
-            if a.changes:
-                task += " ⚠️ " + "; ".join(a.changes)
+            if a.changes or a.warnings:
+                task += " ⚠️ " + "; ".join([*a.changes, *a.warnings])
             lines.append(
                 f"| {i + 1} | {task} | {a.owner or unknown} | {a.due or unknown} | "
                 f"{format_ts(a.timestamp) if a.timestamp is not None else '-'} |"

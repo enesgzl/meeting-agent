@@ -30,11 +30,16 @@ class SegmentWriter:
         sample_rate: int,
         segment_seconds: float,
         on_closed: SegmentClosed | None = None,
+        max_extra_seconds: float = 0.0,
+        quiet_level: float = 300.0,  # int16 RMS (~ -40 dBFS)
     ) -> None:
         self.dir = directory
         self.rel_root = rel_root  # session dir; segment paths are stored relative to it
         self.sr = sample_rate
         self.seg_len = int(segment_seconds * sample_rate)
+        self.max_extra = int(max_extra_seconds * sample_rate)
+        self.quiet_level = quiet_level
+        self.frame = max(1, sample_rate // 50)  # 20 ms
         self.on_closed = on_closed
         self.position = 0  # total samples written
         self._index = 0
@@ -78,22 +83,55 @@ class SegmentWriter:
         if self.on_closed:
             self.on_closed(info)
 
+    def _append(self, take: np.ndarray) -> None:
+        self._wav.writeframes(take.tobytes())  # type: ignore[union-attr]
+        self._fh.flush()  # type: ignore[union-attr]
+        if take.size:
+            self._peak = max(self._peak, int(np.abs(take.astype(np.int32)).max()))
+        self._in_seg += take.size
+        self.position += take.size
+
+    def _quiet_cut(self, data: np.ndarray) -> int | None:
+        """End index of the first quiet frame in ``data``, or None."""
+        f = self.frame
+        n = data.size // f
+        if n == 0:
+            return None
+        frames = data[: n * f].astype(np.float32).reshape(n, f)
+        rms = np.sqrt((frames * frames).mean(axis=1))
+        quiet = np.flatnonzero(rms < self.quiet_level)
+        return int(quiet[0] + 1) * f if quiet.size else None
+
     def write(self, samples: np.ndarray) -> None:
-        """Append int16 mono samples, rolling over to new segments at boundaries."""
+        """Append int16 mono samples, rolling over to new segments.
+
+        After ``segment_seconds`` the segment is closed at the first quiet 20 ms frame (so
+        words are not cut in half), but never later than ``segment_seconds + max_extra``.
+        """
         data = np.asarray(samples, dtype="<i2")
         while data.size:
             if self._wav is None:
                 self._open()
-            room = self.seg_len - self._in_seg
-            take, data = data[:room], data[room:]
-            self._wav.writeframes(take.tobytes())  # type: ignore[union-attr]
-            self._fh.flush()  # type: ignore[union-attr]
-            if take.size:
-                self._peak = max(self._peak, int(np.abs(take.astype(np.int32)).max()))
-            self._in_seg += take.size
-            self.position += take.size
-            if self._in_seg >= self.seg_len:
+            if self._in_seg < self.seg_len:
+                room = self.seg_len - self._in_seg
+                take, data = data[:room], data[room:]
+                self._append(take)
+                if self._in_seg >= self.seg_len and self.max_extra == 0:
+                    self._close_segment()
+                continue
+            limit = self.seg_len + self.max_extra - self._in_seg
+            cut = self._quiet_cut(data[:limit])
+            if cut is not None:
+                self._append(data[:cut])
+                data = data[cut:]
                 self._close_segment()
+            elif data.size >= limit:
+                self._append(data[:limit])
+                data = data[limit:]
+                self._close_segment()
+            else:
+                self._append(data)
+                data = data[:0]
 
     def pad_to(self, target_samples: int) -> int:
         """Write silence until ``position == target_samples``. Returns samples padded."""

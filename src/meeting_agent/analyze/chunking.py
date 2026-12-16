@@ -23,6 +23,21 @@ class Window:
         return "\n".join(s.render() for s in self.segments)
 
     @property
+    def plain_text(self) -> str:
+        """Spoken text only (no timestamps/labels) for grounding checks: digits from
+        timestamps must never "confirm" a number the model invented."""
+        return "\n".join(s.text for s in self.segments)
+
+    @property
+    def llm_text(self) -> str:
+        """Numbered lines for the model ("L3 Ben: ..."); timestamps are derived from the
+        line number afterwards, so the model never has to copy them."""
+        return "\n".join(
+            f"L{i} {s.speaker + ': ' if s.speaker else ''}{s.text.strip()}"
+            for i, s in enumerate(self.segments, start=1)
+        )
+
+    @property
     def label(self) -> str:
         return f"{format_ts(self.start)}-{format_ts(self.end)}"
 

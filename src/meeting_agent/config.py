@@ -48,6 +48,9 @@ class WhisperSettings(BaseModel):
     word_timestamps: bool = False
     cpu_threads: int = Field(default=0, ge=0)  # 0 = library default
     download_root: Path | None = None
+    # Download a missing model from Hugging Face (one-time). Cached models never touch
+    # the network. Set false for strictly offline machines.
+    allow_download: bool = True
 
 
 class LLMSettings(BaseModel):
@@ -73,7 +76,13 @@ class LLMSettings(BaseModel):
 
 class AudioSettings(BaseModel):
     sample_rate: int = 16000
-    segment_seconds: float = Field(default=30.0, ge=5.0, le=600.0)
+    segment_seconds: float = Field(default=30.0, ge=1.0, le=600.0)
+    # After segment_seconds, close at the first quiet moment, at most this much later.
+    segment_max_extra_seconds: float = Field(default=5.0, ge=0.0, le=30.0)
+    # Drop mic segments that repeat system audio (speaker bleed when not using headphones).
+    echo_filter: bool = True
+    # Segments whose peak is below this (0-1) are treated as silence and not transcribed.
+    silence_peak: float = Field(default=0.003, ge=0.0, le=1.0)
     mic_device: str | None = None  # substring of device name; None = default input
     loopback_device: str | None = None  # substring; None = loopback of default output
 
