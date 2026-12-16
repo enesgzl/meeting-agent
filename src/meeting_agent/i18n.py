@@ -27,6 +27,18 @@ MESSAGES: dict[str, dict[str, str]] = {
         "doctor.missing": "EKSİK",
         "doctor.title": "Ortam kontrolü",
         "config.title": "Geçerli ayarlar",
+        "transcribe.progress": "Yazıya dökülüyor",
+        "transcribe.cached": "Önbellekten yüklendi (yeniden işlenmedi): {path}",
+        "transcribe.saved": "Transkript kaydedildi: {path}",
+        "timings.title": "Ölçülen süreler (sn)",
+        "benchmark.title": "Whisper benchmark (ölçülen değerler)",
+        "benchmark.running": "Model test ediliyor: {model}",
+        "benchmark.ollama_loaded": (
+            "Uyarı: Ollama'da yüklü model(ler) var ({models}); VRAM ölçümü bozulabilir. "
+            "`ollama stop <model>` ile boşaltabilirsiniz."
+        ),
+        "benchmark.saved": "Sonuçlar kaydedildi: {path}",
+        "file.missing": "Dosya bulunamadı: {path}",
     },
     "en": {
         "speaker.me": "Me",
@@ -42,6 +54,18 @@ MESSAGES: dict[str, dict[str, str]] = {
         "doctor.missing": "MISSING",
         "doctor.title": "Environment check",
         "config.title": "Effective settings",
+        "transcribe.progress": "Transcribing",
+        "transcribe.cached": "Loaded from cache (not reprocessed): {path}",
+        "transcribe.saved": "Transcript saved: {path}",
+        "timings.title": "Measured timings (s)",
+        "benchmark.title": "Whisper benchmark (measured values)",
+        "benchmark.running": "Testing model: {model}",
+        "benchmark.ollama_loaded": (
+            "Warning: Ollama has model(s) loaded ({models}); VRAM measurement may be skewed. "
+            "Free them with `ollama stop <model>`."
+        ),
+        "benchmark.saved": "Results saved: {path}",
+        "file.missing": "File not found: {path}",
     },
 }
 

@@ -29,7 +29,7 @@ dependencies = [
 [project.optional-dependencies]
 transcribe = ["faster-whisper>=1.1"]
 # CUDA runtime libs for CTranslate2 on Windows without a CUDA toolkit install.
-cuda = ["nvidia-cublas-cu12", "nvidia-cudnn-cu12>=9,<10"]
+cuda = ["nvidia-cublas-cu12", "nvidia-cudnn-cu12>=9,<10", "nvidia-ml-py>=12"]
 audio = ["PyAudioWPatch>=0.2.12; sys_platform == 'win32'"]
 ui = ["streamlit>=1.36"]
 eval = ["jiwer>=3.0"]

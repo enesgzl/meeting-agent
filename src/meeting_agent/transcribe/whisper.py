@@ -1,0 +1,247 @@
+"""faster-whisper wrapper.
+
+The model is loaded lazily and released explicitly with :meth:`WhisperTranscriber.close`
+(or by leaving the ``with`` block) so the GPU is free before the LLM stage.
+"""
+
+from __future__ import annotations
+
+import gc
+import os
+import sys
+import time
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+
+from meeting_agent.config import WhisperSettings
+from meeting_agent.logging_utils import get_logger
+from meeting_agent.schemas import Segment, Transcript, Word
+
+log = get_logger("transcribe")
+SAMPLE_RATE = 16000
+
+ProgressFn = Callable[[float, float], None]  # (processed_seconds, total_seconds)
+ModelFactory = Callable[..., Any]
+
+_dll_dirs_registered = False
+
+
+def register_cuda_dlls() -> None:
+    """Make pip-installed NVIDIA DLLs (cuBLAS, cuDNN) visible to CTranslate2 on Windows."""
+    global _dll_dirs_registered
+    if _dll_dirs_registered or sys.platform != "win32":
+        return
+    _dll_dirs_registered = True
+    try:
+        import nvidia  # namespace package from nvidia-*-cu12 wheels
+    except ImportError:
+        return
+    for root in getattr(nvidia, "__path__", []):
+        for sub in ("cublas", "cudnn", "cuda_nvrtc"):
+            bin_dir = Path(root) / sub / "bin"
+            if bin_dir.is_dir():
+                os.add_dll_directory(str(bin_dir))
+                os.environ["PATH"] = f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}"
+
+
+def cuda_available() -> bool:
+    try:
+        import ctranslate2
+    except ImportError:
+        return False
+    try:
+        return ctranslate2.get_cuda_device_count() > 0
+    except RuntimeError:
+        return False
+
+
+def resolve_device(settings: WhisperSettings) -> tuple[str, str]:
+    """Return (device, compute_type) after resolving ``auto`` and defaults."""
+    device = settings.device
+    if device == "auto":
+        register_cuda_dlls()
+        device = "cuda" if cuda_available() else "cpu"
+    compute = settings.compute_type or ("int8_float16" if device == "cuda" else "int8")
+    return device, compute
+
+
+def load_audio(audio: str | Path | np.ndarray) -> np.ndarray:
+    """Decode any FFmpeg/PyAV-readable file to 16 kHz mono float32."""
+    if isinstance(audio, np.ndarray):
+        return audio.astype(np.float32, copy=False)
+    pcm = _read_pcm16_wav(Path(audio))
+    if pcm is not None:
+        return pcm
+    from faster_whisper import decode_audio
+
+    return decode_audio(str(audio), sampling_rate=SAMPLE_RATE)
+
+
+def _read_pcm16_wav(path: Path) -> np.ndarray | None:
+    """Fast path for our own 16 kHz mono 16-bit WAV segments; None for anything else."""
+    if path.suffix.lower() != ".wav":
+        return None
+    import wave
+
+    try:
+        with wave.open(str(path), "rb") as w:
+            if (w.getframerate(), w.getnchannels(), w.getsampwidth()) != (SAMPLE_RATE, 1, 2):
+                return None
+            frames = w.readframes(w.getnframes())
+    except (wave.Error, EOFError):
+        return None
+    return np.frombuffer(frames, dtype="<i2").astype(np.float32) / 32768.0
+
+
+@dataclass
+class TranscriptionResult:
+    transcript: Transcript
+    audio_seconds: float
+    elapsed_seconds: float
+
+    @property
+    def rtf(self) -> float:
+        """Real-time factor: processing seconds per audio second (lower is faster)."""
+        return self.elapsed_seconds / self.audio_seconds if self.audio_seconds else 0.0
+
+
+class WhisperTranscriber:
+    def __init__(
+        self, settings: WhisperSettings, model_factory: ModelFactory | None = None
+    ) -> None:
+        self.settings = settings
+        self._factory = model_factory
+        self._model: Any = None
+        self.device, self.compute_type = resolve_device(settings)
+        self.load_seconds: float | None = None
+
+    @property
+    def loaded(self) -> bool:
+        return self._model is not None
+
+    def load(self) -> None:
+        if self._model is not None:
+            return
+        factory = self._factory
+        if factory is None:
+            register_cuda_dlls()
+            from faster_whisper import WhisperModel
+
+            factory = WhisperModel
+        kwargs: dict[str, Any] = {"device": self.device, "compute_type": self.compute_type}
+        if self.settings.cpu_threads:
+            kwargs["cpu_threads"] = self.settings.cpu_threads
+        if self.settings.download_root:
+            kwargs["download_root"] = str(self.settings.download_root)
+        t0 = time.perf_counter()
+        self._model = factory(self.settings.model_size, **kwargs)
+        self.load_seconds = time.perf_counter() - t0
+        log.info(
+            "whisper loaded: %s on %s/%s in %.2f s",
+            self.settings.model_size,
+            self.device,
+            self.compute_type,
+            self.load_seconds,
+            extra={"model": self.settings.model_size, "seconds": round(self.load_seconds, 3)},
+        )
+
+    def close(self) -> None:
+        """Release the model (and its VRAM)."""
+        if self._model is None:
+            return
+        inner = getattr(self._model, "model", None)
+        unload = getattr(inner, "unload_model", None)
+        if callable(unload):
+            unload()
+        self._model = None
+        gc.collect()
+        log.info("whisper released")
+
+    def __enter__(self) -> WhisperTranscriber:
+        self.load()
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.close()
+
+    def transcribe(
+        self,
+        audio: str | Path | np.ndarray,
+        *,
+        offset: float = 0.0,
+        speaker: str | None = None,
+        channel: str | None = None,
+        progress: ProgressFn | None = None,
+    ) -> TranscriptionResult:
+        """Transcribe audio; segment times are shifted by ``offset`` (session clock)."""
+        self.load()
+        s = self.settings
+        samples = load_audio(audio)
+        audio_seconds = len(samples) / SAMPLE_RATE
+        t0 = time.perf_counter()
+        seg_iter, info = self._model.transcribe(
+            samples,
+            language=s.language,
+            beam_size=s.beam_size,
+            vad_filter=s.vad_filter,
+            vad_parameters={"min_silence_duration_ms": s.vad_min_silence_ms},
+            condition_on_previous_text=s.condition_on_previous_text,
+            word_timestamps=s.word_timestamps,
+        )
+        segments: list[Segment] = []
+        for seg in seg_iter:  # generator: decoding happens while iterating
+            text = seg.text.strip()
+            if text:
+                words = None
+                if s.word_timestamps and getattr(seg, "words", None):
+                    words = [
+                        Word(
+                            start=w.start + offset,
+                            end=w.end + offset,
+                            word=w.word,
+                            probability=w.probability,
+                        )
+                        for w in seg.words
+                    ]
+                segments.append(
+                    Segment(
+                        start=seg.start + offset,
+                        end=seg.end + offset,
+                        text=text,
+                        speaker=speaker,
+                        channel=channel,
+                        avg_logprob=getattr(seg, "avg_logprob", None),
+                        no_speech_prob=getattr(seg, "no_speech_prob", None),
+                        words=words,
+                    )
+                )
+            if progress:
+                progress(min(seg.end, audio_seconds), audio_seconds)
+        elapsed = time.perf_counter() - t0
+        if progress:
+            progress(audio_seconds, audio_seconds)
+        transcript = Transcript(
+            language=getattr(info, "language", None) or s.language,
+            duration=audio_seconds,
+            segments=segments,
+            model=s.model_size,
+            sources=[str(audio)] if not isinstance(audio, np.ndarray) else [],
+        )
+        result = TranscriptionResult(transcript, audio_seconds, elapsed)
+        log.info(
+            "transcribed %.1f s audio in %.2f s (RTF %.3f)",
+            audio_seconds,
+            elapsed,
+            result.rtf,
+            extra={
+                "stage": "transcribe",
+                "audio_seconds": round(audio_seconds, 3),
+                "seconds": round(elapsed, 3),
+                "rtf": round(result.rtf, 4),
+            },
+        )
+        return result
