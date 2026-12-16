@@ -1,0 +1,32 @@
+# Copy to meeting_agent.toml (gitignored) and edit. Env vars override this file,
+# e.g. MEETING_AGENT_LLM__MODEL=qwen2.5:7b
+
+ui_language = "tr"          # "tr" or "en"
+# data_dir = "D:/MeetingAgentData"   # default: %LOCALAPPDATA%/meeting-agent
+log_level = "INFO"
+
+[whisper]
+model_size = "small"        # see `meeting-agent benchmark` to choose
+device = "auto"             # auto | cuda | cpu
+# compute_type = "int8_float16"     # default: int8_float16 on CUDA, int8 on CPU
+language = "tr"
+beam_size = 1
+vad_filter = true
+condition_on_previous_text = false
+
+[llm]
+base_url = "http://localhost:11434"   # must be localhost
+model = "qwen2.5:3b"
+num_ctx = 8192
+num_predict = 1024
+temperature = 0.1
+keep_alive = "5m"
+
+[audio]
+sample_rate = 16000
+segment_seconds = 30
+
+[analysis]
+window_minutes = 6
+overlap_seconds = 30
+evidence_min_score = 80

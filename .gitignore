@@ -1,0 +1,40 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Secrets / local config
+.env
+meeting_agent.toml
+
+# Data: recordings, transcripts, outputs, models, caches
+data/
+sessions/
+outputs/
+models/
+.cache/
+*.wav
+*.mp3
+*.m4a
+*.flac
+*.ogg
+*.webm
+
+# Eval recordings stay local; only the format/examples are committed
+eval/recordings/*
+!eval/recordings/.gitkeep
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
