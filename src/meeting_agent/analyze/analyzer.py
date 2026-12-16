@@ -45,6 +45,7 @@ def _llm_fingerprint(settings: Settings, lang: str) -> dict:
         "num_ctx": s.num_ctx,
         "num_predict": s.num_predict,
         "temperature": s.temperature,
+        "seed": s.seed,
         "lang": lang,
         "min_score": settings.analysis.evidence_min_score,
     }

@@ -81,7 +81,14 @@ class OllamaClient:
 
     def options(self) -> dict[str, Any]:
         s = self.settings
-        return {"num_ctx": s.num_ctx, "num_predict": s.num_predict, "temperature": s.temperature}
+        opts: dict[str, Any] = {
+            "num_ctx": s.num_ctx,
+            "num_predict": s.num_predict,
+            "temperature": s.temperature,
+        }
+        if s.seed is not None:
+            opts["seed"] = s.seed
+        return opts
 
     def chat(
         self,

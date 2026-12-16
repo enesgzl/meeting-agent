@@ -449,6 +449,116 @@ def record(
     _print_timings(timings.as_dict())
 
 
+@app.command("eval")
+def eval_cmd(
+    ctx: typer.Context,
+    cases: Path = typer.Argument(Path("eval"), help="Case directory or folder of cases"),
+    threshold: float = typer.Option(60.0, help="Task similarity (0-100) to count a match"),
+    model: str | None = typer.Option(None, help="Ollama model"),
+    whisper_model: str | None = typer.Option(None, "--whisper-model", help="Whisper size"),
+    out: Path | None = typer.Option(None, help="Report JSON path"),
+    verbose: bool = typer.Option(False, "--verbose", "-v", help="Show matches/misses"),
+) -> None:
+    """Action-item precision/recall vs. hand-written ground truth (+ WER if audio given)."""
+    from datetime import datetime
+
+    from meeting_agent.analyze import analyze_transcript
+    from meeting_agent.analyze.llm import OllamaClient
+    from meeting_agent.evaluation import (
+        aggregate,
+        find_cases,
+        load_case,
+        plain_text,
+        save_report,
+        score_case,
+    )
+    from meeting_agent.pipeline import transcribe_file
+    from meeting_agent.transcribe.benchmark import word_error_rate
+
+    settings = _settings(ctx)
+    if model:
+        settings.llm.model = model
+    _apply_whisper_overrides(settings, whisper_model, None, None, None)
+    case_dirs = find_cases(cases)
+    if not case_dirs:
+        console.print(f"[red]{escape(t('eval.no_cases', path=str(cases)))}[/]")
+        raise typer.Exit(2)
+    client = OllamaClient(settings.llm)
+    if not client.ping():
+        console.print(f"[red]{escape(t('analyze.ollama_down', url=settings.llm.base_url))}[/]")
+        raise typer.Exit(3)
+
+    results = []
+    for case_dir in case_dirs:
+        name = case_dir.name
+        console.print(t("eval.case", name=name))
+        gold, cfg, ref = load_case(case_dir)
+        source, wer = "transcript", None
+        if cfg.audio:
+            audio = (case_dir / cfg.audio).resolve()
+            if client.loaded_models():
+                client.unload()  # 4 GB VRAM: Whisper first, LLM afterwards
+            timings = Timings()
+            if _is_session(audio):
+                transcript = _transcribe_session(settings, audio, timings)
+            else:
+                _require_file(audio)
+                transcript, _, _ = transcribe_file(audio, settings, timings=timings)
+            source = "audio"
+            if ref is not None:
+                wer = word_error_rate(plain_text(ref), plain_text(transcript))
+        elif ref is not None:
+            transcript = ref
+        else:
+            console.print(f"[red]{escape(t('eval.no_input', name=name))}[/]")
+            continue
+        analysis, _ = analyze_transcript(
+            transcript, settings, client, settings.data_dir / "eval" / name
+        )
+        res = score_case(name, gold, analysis.action_items, threshold)
+        res.wer, res.source = wer, source
+        results.append(res)
+        if verbose:
+            for m in res.matches:
+                flag = ("" if m.owner_ok else " owner✗") + ("" if m.due_ok else " due✗")
+                console.print(escape(f"  ✓ {m.gold.task}  ←  {m.pred.task} ({m.score:.0f}){flag}"))
+            for g in res.missed:
+                console.print(escape(f"  ✗ missed: {g.task}"))
+            for p in res.extra:
+                console.print(escape(f"  + extra: {p.task}"))
+
+    def pct(v: float | None) -> str:
+        return "-" if v is None else f"{v:.2f}"
+
+    table = Table(title=t("eval.title"))
+    for col in ("case", "src", "gold", "pred", "TP", "P", "R", "F1", "owner", "due", "WER"):
+        table.add_column(col, justify="right")
+    rows = [(r.name, r.to_dict()) for r in results]
+    rows.append(
+        ("TOTAL", {**aggregate(results), "source": "", "wer": aggregate(results)["mean_wer"]})
+    )
+    for name, d in rows:
+        table.add_row(
+            escape(name), d["source"], str(d["gold"]), str(d["predicted"]),
+            str(d["true_positives"]), pct(d["precision"]), pct(d["recall"]), pct(d["f1"]),
+            pct(d["owner_accuracy"]), pct(d["due_accuracy"]), pct(d["wer"]),
+        )  # fmt: skip
+    console.print(table)
+    out = out or settings.data_dir / "eval" / "reports" / f"{datetime.now():%Y%m%d-%H%M%S}.json"
+    save_report(
+        out,
+        results,
+        {
+            "llm_model": settings.llm.model,
+            "whisper_model": settings.whisper.model_size,
+            "threshold": threshold,
+            "num_ctx": settings.llm.num_ctx,
+            "window_minutes": settings.analysis.window_minutes,
+        },
+    )
+    console.print(t("benchmark.saved", path=str(out)))
+
+
 @app.command()
 def ui(port: int = typer.Option(8501, help="Local port")) -> None:
     """Start the Streamlit UI on 127.0.0.1 (usage statistics disabled)."""

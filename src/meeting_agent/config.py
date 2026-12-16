@@ -59,6 +59,7 @@ class LLMSettings(BaseModel):
     num_ctx: int = Field(default=8192, ge=1024)
     num_predict: int = Field(default=1024, ge=64)
     temperature: float = Field(default=0.1, ge=0.0, le=2.0)
+    seed: int | None = 42  # fixed seed: same input -> same output (reproducible eval)
     keep_alive: str = "5m"
     request_timeout_s: float = Field(default=300.0, gt=0)
     max_calls_per_run: int = Field(default=60, ge=1)

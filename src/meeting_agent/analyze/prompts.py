@@ -3,7 +3,7 @@ results produced by older prompts are not reused."""
 
 from __future__ import annotations
 
-PROMPT_VERSION = "2026-12-16.3"
+PROMPT_VERSION = "2026-12-16.6"
 
 _EXAMPLE_TR = (
     "ÖRNEK GİRİŞ:\n"

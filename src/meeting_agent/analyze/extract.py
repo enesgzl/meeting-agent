@@ -17,7 +17,7 @@ from meeting_agent.schemas import (
     RejectedItem,
     WindowAnalysis,
 )
-from meeting_agent.text import clean_quote, numbers_in
+from meeting_agent.text import clean_quote, numbers_in, share_stem
 
 log = get_logger("extract")
 MAX_SUMMARY_BULLETS = 8
@@ -44,10 +44,17 @@ def request_window(
     try:
         return LLMWindowOutput.model_validate_json(resp.text)
     except ValidationError as exc:
-        log.warning("window %d: invalid JSON from LLM, retrying once", window.index)
+        log.warning(
+            "window %d: invalid JSON from LLM (%s output tokens), retrying once: %.300s",
+            window.index,
+            resp.stats.output_tokens,
+            resp.text,
+            extra={"raw_output": resp.text[:4000], "error": str(exc)[:1000]},
+        )
+        # The broken answer is not sent back: when it is a repetition loop, showing it to
+        # the model makes it continue the loop.
         messages += [
-            {"role": "assistant", "content": resp.text},
-            {"role": "user", "content": pick(RETRY_USER, lang).format(error=str(exc)[:500])},
+            {"role": "user", "content": pick(RETRY_USER, lang).format(error=str(exc)[:300])},
         ]
         resp = client.chat(
             messages, schema=WINDOW_SCHEMA, on_token=on_token, label=label + "-retry"
@@ -59,6 +66,13 @@ def request_window(
 # settled a line or two later ("... cuma olsun"); owners are named on or next to the line.
 OWNER_CONTEXT_LINES = 1
 DUE_CONTEXT_LINES = 2
+# The item text must share a word stem with its evidence: small models pair a real quote
+# with an unrelated sentence (measured with qwen2.5:3b, mostly decisions). Decisions are
+# self-contained statements, so only their own line counts; task commitments are often
+# terse ("ben hallederim") with the subject on the neighbouring line.
+RELATED_DECISION_LINES = 0
+RELATED_ACTION_LINES = 1
+STEM = 4  # 4-char prefixes: "hataların" ~ "hatayı"
 
 
 def _context(window: Window, index: int | None, radius: int) -> str:
@@ -97,6 +111,9 @@ def ground_window(
         if not d.text.strip() or m.score < min_score or m.segment is None:
             reject("decision", f"evidence not found (score {m.score:.0f})", d.model_dump())
             continue
+        if not share_stem(d.text, _context(window, m.index, RELATED_DECISION_LINES), STEM):
+            reject("decision", "text unrelated to its evidence", d.model_dump())
+            continue
         result.decisions.append(
             Decision(
                 text=d.text.strip(),
@@ -112,6 +129,9 @@ def ground_window(
         m = match_evidence(a.evidence_quote, window.segments)
         if not a.task.strip() or m.score < min_score or m.segment is None:
             reject("action_item", f"evidence not found (score {m.score:.0f})", a.model_dump())
+            continue
+        if not share_stem(a.task, _context(window, m.index, RELATED_ACTION_LINES), STEM):
+            reject("action_item", "task unrelated to its evidence", a.model_dump())
             continue
         owner_ctx = _context(window, m.index, OWNER_CONTEXT_LINES)
         due_ctx = _context(window, m.index, DUE_CONTEXT_LINES)

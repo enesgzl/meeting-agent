@@ -1,0 +1,8 @@
+{
+  "notes": "Synthetic Turkish TTS meeting (tests/fixtures/tts_sample_tr.txt). Generate the audio first: powershell -ExecutionPolicy Bypass -File scripts\\make_tts_sample.ps1 -TextFile tests\\fixtures\\tts_sample_tr.txt -Out eval\\examples\\tts_tr\\audio.wav. The alternative-offers task has no owner ('henüz bir sorumlu belirlemedik').",
+  "action_items": [
+    {"task": "İki kritik hatayı kapat", "owner": "Ayşe", "due": "çarşamba"},
+    {"task": "Giriş ekranı için performans analizi hazırla ve gelecek toplantıda sun", "owner": "Mehmet", "due": "gelecek toplantı"},
+    {"task": "Alternatif sunucu tekliflerini araştır", "owner": null, "due": null}
+  ]
+}

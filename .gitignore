@@ -38,3 +38,6 @@ eval/recordings/*
 Thumbs.db
 .idea/
 .vscode/
+
+# generated eval audio
+eval/examples/*/audio.wav

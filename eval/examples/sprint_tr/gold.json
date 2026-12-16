@@ -1,0 +1,9 @@
+{
+  "notes": "Synthetic Turkish sprint meeting (tests/fixtures/meeting_tr_sprint.txt). Owner/due reflect the FINAL state: the timeout task moved from Burak (Thursday) to Selin (Friday). The error-message wording was explicitly deferred ('sonra bakarız'), so it is not an action item.",
+  "action_items": [
+    {"task": "Ödeme servisinde zaman aşımını on beş saniyeye çıkar", "owner": "Selin", "due": "cuma"},
+    {"task": "Kalan ekranların testini bitir", "owner": "Elif", "due": "cuma"},
+    {"task": "Mağaza açıklamalarını güncelle", "owner": "Ben", "due": null},
+    {"task": "E-posta gecikmesini analiz et ve gelecek toplantıda anlat", "owner": "Murat", "due": "gelecek toplantı"}
+  ]
+}

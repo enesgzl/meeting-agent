@@ -20,7 +20,9 @@ model = "qwen2.5:3b"
 num_ctx = 8192
 num_predict = 1024
 temperature = 0.1
-keep_alive = "5m"
+seed = 42                   # fixed seed: same transcript -> same analysis
+keep_alive = "5m"           # how long Ollama keeps the model in VRAM after a call
+max_calls_per_run = 60      # hard cap on LLM calls per analysis
 
 [audio]
 sample_rate = 16000

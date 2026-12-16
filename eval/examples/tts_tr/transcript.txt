@@ -1,0 +1,5 @@
+[00:00:10] Diğerleri: Herkese günaydın, haftalık proje toplantımıza hoş geldiniz. Bugün üç konuyu konuşacağız: mobil uygulamanın yayın tarihi, müşteri geri bildirimleri ve yeni sunucu maliyetleri.
+[00:00:20] Diğerleri: İlk konu yayın tarihi. Test ekibi iki kritik hata buldu, bu yüzden yayını bir hafta erteleyip yirmi dört Ocak Cuma gününe almaya karar verdik. Ayşe, hataların düzeltilmesini takip edebilir misin? Tamam, Ayşe bu iki hatayı çarşamba gününe kadar kapatacak.
+[00:00:30] Diğerleri: İkinci konu müşteri geri bildirimleri. Kullanıcılar giriş ekranının yavaş olduğunu söylüyor. Mehmet bu konuda bir performans analizi hazırlayacak ve gelecek toplantıda sunacak.
+[00:00:40] Diğerleri: Son konu sunucu maliyetleri. Bu ay maliyetler yüzde yirmi arttı. Şimdilik mevcut sağlayıcıyla devam etmeye karar verdik, ama birisi alternatif teklifleri araştırmalı. Bunun için henüz bir sorumlu belirlemedik.
+[00:00:50] Diğerleri: Başka sorusu olan var mı? Yoksa toplantıyı burada bitirelim. Herkese teşekkürler.

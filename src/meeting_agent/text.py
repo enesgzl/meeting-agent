@@ -31,6 +31,22 @@ def normalize(text: str) -> str:
     return " ".join(_PUNCT.sub(" ", text).split())
 
 
+_STOPWORDS = {
+    "olarak", "olacak", "yapılacak", "edilecek", "karar", "verildi", "şimdilik",
+    "sonra", "önce", "bunu", "şunu", "için", "gibi", "kadar", "daha", "belirlendi",
+    "bir", "iki", "olan", "yapalım", "edelim",
+}  # fmt: skip
+
+
+def stems(text: str, length: int = 5) -> set[str]:
+    """Crude Turkish stemming: prefixes of content words ("yayın", "yayını" -> "yayın")."""
+    return {w[:length] for w in normalize(text).split() if len(w) >= 4 and w not in _STOPWORDS}
+
+
+def share_stem(a: str, b: str, length: int = 5) -> bool:
+    return bool(stems(a, length) & stems(b, length))
+
+
 def clean_quote(quote: str) -> str:
     """Remove line markers, timestamps and speaker labels a model copied into a quote."""
     q = _QUOTE_PREFIX.sub("", quote.strip(), count=1)

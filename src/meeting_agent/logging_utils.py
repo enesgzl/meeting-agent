@@ -39,20 +39,26 @@ class JsonFormatter(logging.Formatter):
 
 
 def setup_logging(level: str = "INFO", json_file: Path | None = None) -> None:
+    """``level`` applies to the console only; the JSON file always records INFO and above
+    so stage timings and LLM call stats are kept even when the console is quiet."""
     from rich.logging import RichHandler
 
+    console_level = logging.getLevelName(level.upper())
     root = get_logger()
-    root.setLevel(level.upper())
     root.handlers.clear()
     root.propagate = False
     console = RichHandler(show_path=False, rich_tracebacks=True, markup=False)
     console.setFormatter(logging.Formatter("%(message)s"))
+    console.setLevel(console_level)
     root.addHandler(console)
+    file_level = logging.INFO
     if json_file is not None:
         json_file.parent.mkdir(parents=True, exist_ok=True)
         fh = logging.FileHandler(json_file, encoding="utf-8")
         fh.setFormatter(JsonFormatter())
+        fh.setLevel(file_level)
         root.addHandler(fh)
+    root.setLevel(min(console_level, file_level) if json_file else console_level)
 
 
 @dataclass

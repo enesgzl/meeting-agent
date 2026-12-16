@@ -1,18 +1,307 @@
 # meeting-agent
 
-Offline meeting & voice-note agent for Windows: records microphone + system audio,
-transcribes locally with faster-whisper, and extracts summary, decisions and action items
-with a local LLM via Ollama. No cloud APIs, no telemetry.
+**Türkçe** · [English](#english)
 
-> Work in progress — full Turkish/English documentation, install steps, privacy notes and
-> measured benchmarks arrive in milestone M6.
+Windows için tamamen yerel (çevrimdışı) bir toplantı ve sesli not asistanı. Mikrofonu ve
+sistem sesini (WASAPI loopback) iki ayrı kanal olarak kaydeder, faster-whisper ile
+yazıya döker, yerel bir LLM (Ollama) ile özet, kararlar ve görevler çıkarır. Bulut API'si,
+telemetri ve hesap gerektirmez. Ağ trafiği yalnızca `localhost`'taki Ollama'ya gider.
 
-## Quick start (development)
+- **Türkçe öncelikli**, İngilizce arayüz ve istemler (`ui_language = "en"`).
+- **4 GB VRAM** için tasarlandı: Whisper ve LLM hiçbir zaman aynı anda GPU'da değildir.
+  Whisper, analizden önce bellekten çıkarılır.
+- **Kanıta dayalı çıktı:** her karar ve görev, transkriptte bulanık eşleştirmeyle
+  doğrulanan bir alıntı (`evidence_quote`) ve zaman damgası taşır. Doğrulanamayan maddeler
+  atılır. Konuşmada geçmeyen sorumlu veya tarih silinir, uydurulmaz.
+- **Hızlı:** kayıt sürerken 30 saniyelik parçalar arka planda yazıya dökülür. VAD
+  filtresi, int8 hesaplama, akışlı LLM çıktısı, her aşama için ilerleme ve oturum
+  önbelleği kullanılır.
+
+## Mimari
+
+```mermaid
+flowchart LR
+    subgraph Kayıt
+        MIC[Mikrofon] --> CH1[ChannelProcessor<br/>16 kHz mono]
+        LB[Sistem sesi<br/>WASAPI loopback] --> CH2[ChannelProcessor<br/>16 kHz mono]
+        CH1 --> W1[30 sn WAV parçaları<br/>mic/]
+        CH2 --> W2[30 sn WAV parçaları<br/>system/]
+        W1 & W2 --> META[session.json<br/>kanal başlangıç zamanları]
+    end
+    subgraph Yazıya dökme
+        W1 & W2 --> LT[LiveTranscriber<br/>faster-whisper, tek iş parçacığı]
+        LT --> SC[(parça önbelleği)]
+        SC --> MERGE[Birleştir + eko filtresi<br/>Ben / Diğerleri]
+        MERGE --> TR[transcript.json / .txt]
+    end
+    subgraph Analiz
+        TR --> WIN[5–8 dk pencereler<br/>örtüşmeli]
+        WIN --> LLM[Ollama<br/>JSON şeması]
+        LLM --> GND[Kanıt doğrulama<br/>bulanık eşleştirme]
+        GND --> RED[Birleştirme<br/>tekrarlar + en son ifade kazanır]
+        RED --> OUT[summary.md / summary.json]
+    end
+    LT -. Whisper kapatılır .-> LLM
+```
+
+Ayrıntılar ve ölçülerek varılan tasarım kararları: [docs/architecture.md](docs/architecture.md).
+
+## Kurulum (Windows 10/11)
+
+Gereksinimler:
+- Python 3.11+;
+- [Ollama](https://ollama.com/download);
+- isteğe bağlı olarak bir NVIDIA GPU.
+
+CUDA Toolkit ve FFmpeg gerekmez. CUDA kütüphaneleri pip ile gelir, ses çözme işini
+PyAV yapar.
+
+```powershell
+git clone <repo-url> meeting-agent
+cd meeting-agent
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+
+# Hepsi: yazıya dökme + kayıt + arayüz + değerlendirme
+pip install -e ".[transcribe,audio,ui,eval]"
+# NVIDIA GPU varsa CUDA kütüphaneleri (~1 GB) ve VRAM ölçümü:
+pip install -e ".[cuda]"
+
+ollama pull qwen2.5:3b
+meeting-agent doctor        # Python, GPU, Ollama ve paketleri kontrol eder
+```
+
+Whisper modeli ilk kullanımda Hugging Face'ten indirilir (`small` yaklaşık 480 MB) ve
+önbelleğe alınır. Sonraki açılışlar ağa çıkmadan yerel dosyadan yüklenir. Tamamen
+çevrimdışı çalışmak için modeli bir kez indirdikten sonra `whisper.allow_download = false`
+ayarını yapın.
+
+Ekstralar:
+
+| Ekstra | İçerik |
+|---|---|
+| `transcribe` | faster-whisper |
+| `cuda` | nvidia-cublas-cu12, nvidia-cudnn-cu12, nvidia-ml-py |
+| `audio` | PyAudioWPatch (WASAPI loopback), soxr |
+| `ui` | Streamlit |
+| `eval` | jiwer (WER) |
+| `dev` | pytest, ruff |
+
+## Kullanım
+
+```powershell
+meeting-agent devices                       # mikrofon ve loopback cihazlarını listeler
+meeting-agent record                        # kaydet, canlı yazıya dök, durunca özetle (Ctrl+C)
+meeting-agent record --duration 600 --mic "USB"
+meeting-agent transcribe toplanti.m4a       # yalnızca yazıya dökme
+meeting-agent analyze <oturum>\transcript.json
+meeting-agent process toplanti.m4a          # yazıya dök → Whisper'ı kapat → analiz et
+meeting-agent recover <oturum-klasörü>      # çökme sonrası yarım parçaları onarır
+meeting-agent benchmark ornek.wav --models tiny,base,small,medium --reference ornek.txt
+meeting-agent eval eval\examples -v         # görev kesinlik/duyarlılık (+WER)
+meeting-agent ui                            # http://127.0.0.1:8501
+```
+
+Çıktılar oturum klasöründe bulunur (varsayılan `%LOCALAPPDATA%\meeting-agent\sessions\<tarih>`):
+
+- `mic/`, `system/`: WAV parçaları;
+- `session.json`;
+- `transcript.json`, `transcript.txt`;
+- `summary.md`, `summary.json`.
+
+Loglar ve aşama süreleri JSON satırları olarak `logs\meeting_agent.jsonl` dosyasına yazılır.
+
+### Ayarlar
+
+`meeting_agent.example.toml` dosyasını `meeting_agent.toml` adıyla kopyalayın, ya da
+`--config` ile başka bir dosya gösterin. Her ayar ortam değişkeniyle de verilebilir:
+
+```powershell
+$env:MEETING_AGENT_LLM__MODEL = "qwen2.5:7b"
+$env:MEETING_AGENT_WHISPER__MODEL_SIZE = "medium"
+$env:MEETING_AGENT_DATA_DIR = "D:\ToplantiVerisi"
+meeting-agent config        # geçerli ayarları gösterir
+```
+
+`llm.base_url` yalnızca `localhost` / `127.0.0.1` kabul eder. Uzak bir adres verilirse
+program açılmaz.
+
+## Gizlilik ve rıza (KVKK)
+
+- **Kayıt öncesi herkesin onayını alın.** Toplantı kaydı kişisel veri işlemektir. 6698
+  sayılı KVKK ve birçok ülkenin mevzuatı katılımcıların bilgilendirilmesini, çoğu durumda
+  açık rızasını gerektirir. Gizli kayıt Türkiye'de suç oluşturabilir (TCK 133). Bu araç
+  hukuki danışmanlık yerine geçmez. Kurumunuzun politikasına uyun.
+- Kayıt başladığında CLI ve arayüz açık bir "kayıt başladı" uyarısı gösterir. Arayüz
+  kayıttan önce bir onay kutusu ister.
+- **Sistem sesi kaydı, bilgisayardan çıkan tüm sesi kapsar:** bildirimler, müzik, diğer
+  uygulamalar. Kayıt sırasında ilgisiz ses çalmayın.
+- Tüm veriler (ses, transkript, özet, log) yerelde, `data_dir` altında tutulur. Silmek
+  için oturum klasörünü silmeniz yeterlidir. Saklama süresini siz belirlersiniz.
+- Ağa yalnızca şunlar çıkar: `localhost`'taki Ollama ve ilk kullanımda Whisper modelinin
+  indirilmesi. Streamlit kullanım istatistikleri kapalıdır ve arayüz yalnızca
+  `127.0.0.1`'i dinler.
+
+## Ölçümler
+
+Aşağıdaki tablo **kendi donanımınızda ölçtüğünüz değerler** içindir. Burada tahmini ya
+da örnek değer yoktur. Doldurmak için:
+
+```powershell
+meeting-agent benchmark ornek.wav --models tiny,base,small,medium --reference ornek.txt
+meeting-agent eval eval\examples
+```
+
+Komutlar sonuçları JSON olarak da kaydeder. `RTF` = işlem süresi / ses süresi; 1'in
+altı gerçek zamandan hızlı demektir. `VRAM Δ`, ölçüm öncesine göre cihaz genelindeki
+tepe artıştır.
+
+| Donanım | Model | compute_type | Yükleme (s) | RTF | VRAM Δ (MiB) | WER |
+|---|---|---|---|---|---|---|
+| | | | | | | |
+
+| Vaka | LLM | P | R | F1 | Sorumlu doğruluğu | Tarih doğruluğu |
+|---|---|---|---|---|---|---|
+| | | | | | | |
+
+Kendi kayıtlarınızla değerlendirme yapmak için: [eval/README.md](eval/README.md).
+
+## Sınırlamalar
+
+- **Konuşmacı ayrımı yok:** yalnızca iki etiket vardır. Mikrofon "Ben", sistem sesi
+  "Diğerleri" olarak işaretlenir. Karşı taraftaki kişiler ayrılmaz.
+- **Küçük LLM kalitesi:** 4 GB VRAM'e sığan qwen2.5:3b ile şu hatalar gözlendi:
+  - alıntıyı yeniden yazma;
+  - transkriptte olmayan sayı üretme;
+  - alıntıyla ilgisiz görev metni;
+  - aynı maddeyi döngüyle tekrarlama.
+
+  Kanıt doğrulama bunların çoğunu eler, ama bazı gerçek görevler de kaçabilir.
+  Ekran kartınız izin veriyorsa `qwen2.5:7b` deneyin. Sayı içeren maddeler
+  transkriptte yoksa ⚠️ ile işaretlenir.
+- **Özet doğrulanmaz:** kararlar ve görevler kanıtla doğrulanır, serbest metin özet
+  doğrulanmaz.
+- **Eko filtresi sezgiseldir:** hoparlör kullanıldığında mikrofon karşı tarafı da duyar.
+  Bu satırlar metin benzerliğiyle elenir. En iyi sonuç için kulaklık kullanın.
+- **Yalnızca Windows:** WASAPI loopback'e dayanır. Yazıya dökme ve analiz komutları
+  diğer platformlarda da çalışır, CI bunları Ubuntu'da test eder.
+- Sessizken loopback veri göndermez. Bu boşluklar oturum saatine göre sessizlikle
+  doldurulur.
+
+## Geliştirme
+
+```powershell
+pip install -e ".[dev,eval,audio,ui]"
+ruff check . ; ruff format --check .
+pytest -m "not gpu and not ollama"     # GPU ve Ollama gerektirmeyen testler (CI)
+pytest                                 # hepsi (yerel GPU + çalışan Ollama gerekir)
+```
+
+Lisans: [MIT](LICENSE).
+
+---
+
+<a id="english"></a>
+## English
+
+A fully local (offline) meeting and voice-note assistant for Windows. It:
+
+- records the microphone and system audio (WASAPI loopback) as two channels;
+- transcribes them with faster-whisper;
+- extracts a summary, decisions and action items with a local LLM through Ollama.
+
+No cloud APIs, no telemetry, no accounts. The only network traffic goes to Ollama on
+`localhost`.
+
+- **Turkish first**, with English UI and prompts (`ui_language = "en"`).
+- **Built for 4 GB of VRAM.** Whisper and the LLM are never on the GPU together: Whisper
+  is unloaded before analysis.
+- **Grounded output.** Every decision and action item carries an `evidence_quote` and a
+  timestamp, fuzzy-matched against the transcript. Items that cannot be matched are
+  rejected. An owner or due date not stated nearby is set to null, never invented.
+- **Fast:**
+  - 30 s segments are transcribed in the background while recording;
+  - VAD filtering and int8 compute;
+  - streamed LLM output and per-stage progress;
+  - per-session caches.
+
+See the Mermaid diagram above and [docs/architecture.md](docs/architecture.md).
+
+### Install (Windows 10/11)
+
+Requirements:
+- Python 3.11+;
+- [Ollama](https://ollama.com/download);
+- optionally an NVIDIA GPU.
+
+No CUDA Toolkit and no FFmpeg are needed: the CUDA libraries come from pip and PyAV
+decodes audio.
 
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
-pip install -e ".[dev]"
+pip install -e ".[transcribe,audio,ui,eval]"
+pip install -e ".[cuda]"          # NVIDIA GPU only (~1 GB of CUDA libraries)
+ollama pull qwen2.5:3b
 meeting-agent doctor
-pytest
 ```
+
+The Whisper model is downloaded from Hugging Face on first use, then loaded from the
+local cache without network access. Set `whisper.allow_download = false` to forbid
+downloads entirely.
+
+### Usage
+
+The commands are listed in the Turkish section above.
+
+- `record` captures audio and transcribes it live, then summarizes after stopping (Ctrl+C).
+- `process` runs file → transcript → analysis.
+- `ui` starts Streamlit on `127.0.0.1`.
+- `benchmark` measures load time, RTF, peak VRAM and WER.
+- `eval` reports action-item precision/recall against hand-written ground truth.
+
+Configure with `meeting_agent.toml` (copy the example), `--config`, or environment
+variables such as `MEETING_AGENT_LLM__MODEL=qwen2.5:7b`.
+
+Outputs live in `%LOCALAPPDATA%\meeting-agent\sessions\<timestamp>`. Structured logs
+with per-stage timings are written to `logs\meeting_agent.jsonl`.
+
+### Privacy and consent
+
+- **Get everyone's consent before recording.** Recording a meeting processes personal
+  data. Laws such as KVKK (Turkey) and GDPR (EU) require informing participants and often
+  their explicit consent. This tool is not legal advice.
+- A clear "recording started" notice is shown. The UI asks for a consent checkbox first.
+- System-audio capture records **everything** the computer plays.
+- All data stays local under `data_dir`. Delete a session folder to erase it.
+- Network access is limited to:
+  - Ollama on `localhost`;
+  - the one-time Whisper model download.
+
+  Streamlit usage statistics are disabled.
+
+### Measurements
+
+The benchmark tables in the Turkish section are intentionally empty. Fill them **only
+with values measured on your hardware**, using `meeting-agent benchmark` and
+`meeting-agent eval`. See [eval/README.md](eval/README.md) to evaluate on your own
+recordings.
+
+### Limitations
+
+- **No speaker diarization:** the mic is labelled "Ben" (me) and system audio
+  "Diğerleri" (others).
+- **qwen2.5:3b quality.** Observed failures:
+  - paraphrased quotes;
+  - invented numbers;
+  - unrelated task text;
+  - repetition loops.
+
+  Grounding rejects most of these, but some real items get dropped too. Use a 7B
+  model if your GPU allows.
+- **The summary itself is not grounded.** Decisions and action items are.
+- **The echo filter (speaker bleed into the mic) is heuristic.** Headphones work best.
+- **Windows only for recording**, since it relies on WASAPI loopback. Transcription and
+  analysis are cross-platform.
+
+License: [MIT](LICENSE).

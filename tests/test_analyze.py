@@ -189,6 +189,36 @@ def test_grounding_owner_rules_numbers_and_timestamps():
     assert "owner not near the evidence" in reasons
 
 
+def test_grounding_rejects_text_unrelated_to_quote():
+    """Measured qwen2.5:3b failure: real quote paired with an unrelated sentence."""
+    from meeting_agent.analyze.extract import ground_window
+    from meeting_agent.schemas import LLMWindowOutput
+
+    w = _window(
+        [
+            ("Diğerleri", "Herkese günaydın, toplantıya hoş geldiniz."),
+            ("Diğerleri", "Test ekibi 2 kritik hata buldu."),
+            ("Diğerleri", "Ayşe bu iki hatayı çarşamba gününe kadar kapatacak."),
+        ]
+    )
+    raw = LLMWindowOutput.model_validate(
+        {
+            "decisions": [
+                {"evidence_quote": "Test ekibi 2 kritik hata buldu",
+                 "text": "Günaydın ve toplantı konuları belirlendi"},
+            ],
+            "action_items": [
+                {"evidence_quote": "Ayşe bu iki hatayı çarşamba gününe kadar kapatacak",
+                 "task": "Hataları kapat", "owner": "Ayşe", "due": "çarşamba"},
+            ],
+        }
+    )  # fmt: skip
+    res = ground_window(w, raw, min_score=80, lang="tr")
+    assert res.decisions == []
+    assert [r.reason for r in res.rejected] == ["text unrelated to its evidence"]
+    assert [a.task for a in res.action_items] == ["Hataları kapat"]  # "hata" stem shared
+
+
 def test_prompt_uses_numbered_lines(transcript, settings, tmp_path):
     llm = ScriptedLLM()
     analyze_transcript(transcript, settings, llm, tmp_path / "o")
@@ -423,7 +453,12 @@ def test_ollama_client_request_and_stream():
     assert resp.text == '{"a": 1}'
     assert tokens == ['{"a":', " 1}"]
     assert seen["keep_alive"] == "10m"
-    assert seen["options"] == {"num_ctx": 4096, "num_predict": 1024, "temperature": 0.0}
+    assert seen["options"] == {
+        "num_ctx": 4096,
+        "num_predict": 1024,
+        "temperature": 0.0,
+        "seed": 42,
+    }
     assert seen["format"] == {"type": "object"} and seen["stream"] is True
     assert resp.stats.prompt_tokens == 120 and resp.stats.eval_seconds == 0.5
     assert resp.stats.load_seconds == 1.0 and not resp.stats.context_full

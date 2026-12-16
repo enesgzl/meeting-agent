@@ -119,9 +119,13 @@ class LLMActionItem(BaseModel):
 
 
 class LLMWindowOutput(BaseModel):
-    summary: list[str] = Field(default_factory=list)
-    decisions: list[LLMDecision] = Field(default_factory=list)
-    action_items: list[LLMActionItem] = Field(default_factory=list)
+    # maxItems ends up in the Ollama grammar: qwen2.5:3b was measured repeating the same
+    # decision until num_predict ran out, which truncates the JSON. The caps are far above
+    # what a 6-minute window holds, and small enough that a fully looped answer still fits
+    # in num_predict=1024 (~30 tokens per decision, ~45 per action item).
+    summary: list[str] = Field(default_factory=list, max_length=6)
+    decisions: list[LLMDecision] = Field(default_factory=list, max_length=6)
+    action_items: list[LLMActionItem] = Field(default_factory=list, max_length=10)
 
 
 class LLMSupersede(BaseModel):
