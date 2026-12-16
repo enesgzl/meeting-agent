@@ -80,19 +80,18 @@ def sidebar(settings: Settings) -> None:
     busy = st.session_state.get("live") is not None
     models = ollama_models(settings.llm.base_url)
     with st.sidebar:
-        st.markdown(
-            f'<div class="ma-sidebar-brand"><span class="ma-logo sm">{ui.MIC_SVG}</span>'
-            f"{t('ui.title')}</div>" + ui.pill(t("ui.offline"), "accent"),
-            unsafe_allow_html=True,
-        )
-        st.markdown(
-            ui.pill("● " + t("ui.ollama_ok"), "ok")
+        status = (
+            ui.status_row(t("ui.ollama_ok"), True, t("ui.n_models", n=len(models)))
             if models is not None
-            else ui.pill("● " + t("ui.ollama_off"), "off"),
+            else ui.status_row(t("ui.ollama_off"), False, t("ui.ollama_hint"))
+        )
+        st.markdown(
+            ui.sidebar_brand(t("ui.title"), t("ui.brand_sub"))
+            + ui.side_label(t("ui.status"))
+            + status
+            + ui.side_label(t("ui.settings")),
             unsafe_allow_html=True,
         )
-        st.divider()
-        st.subheader(t("ui.settings"))
         st.radio(
             "Dil · Language",
             list(LANGS),
@@ -105,8 +104,10 @@ def sidebar(settings: Settings) -> None:
         st.selectbox(t("ui.whisper_model"), sizes, key="opt_whisper", disabled=busy)
         llms = list(dict.fromkeys([*(models or []), st.session_state.opt_llm]))
         st.selectbox(t("ui.llm_model"), llms, key="opt_llm", disabled=busy)
-        st.divider()
-        st.caption("🔒 " + t("ui.privacy", path=str(settings.data_dir)))
+        st.markdown(
+            ui.privacy_note(t("ui.privacy", path=str(settings.data_dir))),
+            unsafe_allow_html=True,
+        )
 
 
 # --- analysis with live progress + streamed summary -----------------------------------
@@ -212,10 +213,25 @@ def show_meeting(session_dir: Path, ctx: str, settings: Settings) -> None:
     st.markdown(
         ui.stats(
             [
-                (t("ui.metric_duration"), duration_text(duration, lang) or "—"),
-                (t("ui.metric_decisions"), str(len(analysis.decisions)) if analysis else "—"),
-                (t("ui.metric_actions"), str(len(analysis.action_items)) if analysis else "—"),
-                (t("ui.metric_lines"), str(n_lines) if transcript else "—"),
+                (
+                    t("ui.metric_duration"),
+                    duration_text(duration, lang) or "—",
+                    "clock",
+                    "violet",
+                ),
+                (
+                    t("ui.metric_decisions"),
+                    str(len(analysis.decisions)) if analysis else "—",
+                    "check-circle",
+                    "emerald",
+                ),
+                (
+                    t("ui.metric_actions"),
+                    str(len(analysis.action_items)) if analysis else "—",
+                    "list",
+                    "amber",
+                ),
+                (t("ui.metric_lines"), str(n_lines) if transcript else "—", "lines", "sky"),
             ]
         ),
         unsafe_allow_html=True,
@@ -241,33 +257,26 @@ def show_meeting(session_dir: Path, ctx: str, settings: Settings) -> None:
             if clicked and run_analysis(settings, transcript, session_dir):
                 st.rerun()
         else:
-            st.markdown(ui.summary_box(analysis.summary), unsafe_allow_html=True)
+            st.markdown(ui.summary_box(analysis.summary, t("md.summary")), unsafe_allow_html=True)
             left, right = st.columns(2, gap="large")
             with left:
-                st.markdown(
-                    f'<div class="ma-section-title">✅ {t("md.decisions")}</div>',
-                    unsafe_allow_html=True,
-                )
                 rows = [
                     (short_ts(d.timestamp), d.text)
                     for d in analysis.decisions
                     if d.superseded_by is None
                 ]
                 st.markdown(
-                    ui.compact_list(rows) if rows else ui.empty(t("md.none")),
+                    ui.section_title(t("md.decisions"), "check-circle", len(rows))
+                    + (ui.compact_list(rows) if rows else ui.empty(t("md.none"))),
                     unsafe_allow_html=True,
                 )
             with right:
-                st.markdown(
-                    f'<div class="ma-section-title">📌 {t("md.actions")}</div>',
-                    unsafe_allow_html=True,
-                )
                 rows = [
-                    (short_ts(a.timestamp), a.task + (f" — {a.owner}" if a.owner else ""))
-                    for a in analysis.action_items
+                    (short_ts(a.timestamp), a.task, a.owner or "") for a in analysis.action_items
                 ]
                 st.markdown(
-                    ui.compact_list(rows) if rows else ui.empty(t("md.none")),
+                    ui.section_title(t("md.actions"), "list", len(rows))
+                    + (ui.compact_list(rows) if rows else ui.empty(t("md.none"))),
                     unsafe_allow_html=True,
                 )
     with tabs[1]:
@@ -313,10 +322,15 @@ def details_tab(
         st.markdown(
             ui.stats(
                 [
-                    (t("ui.detail_model"), analysis.model or "—"),
-                    (t("ui.detail_windows"), str(analysis.windows)),
-                    (t("ui.detail_calls"), str(analysis.llm_calls)),
-                    (t("ui.detail_language"), LANGS.get(analysis.language, analysis.language)),
+                    (t("ui.detail_model"), analysis.model or "—", "cpu", "violet"),
+                    (t("ui.detail_windows"), str(analysis.windows), "layers", "sky"),
+                    (t("ui.detail_calls"), str(analysis.llm_calls), "zap", "amber"),
+                    (
+                        t("ui.detail_language"),
+                        LANGS.get(analysis.language, analysis.language),
+                        "globe",
+                        "emerald",
+                    ),
                 ]
             ),
             unsafe_allow_html=True,
@@ -369,7 +383,7 @@ def record_tab(settings: Settings) -> None:
             start_recording(settings)
             st.rerun()
     with right:
-        st.info(t("ui.record_intro"), icon=":material/headphones:")
+        st.markdown(ui.info_card(t("ui.record_intro")), unsafe_allow_html=True)
     last = st.session_state.get("last_session")
     if last and Path(last).is_dir():
         st.divider()
@@ -418,17 +432,21 @@ def start_recording(settings: Settings) -> None:
 def live_panel(live: LiveState) -> None:
     rec, worker = live.recorder, live.worker
     st.markdown(
-        f'<div class="ma-rec"><span class="dot"></span>{t("ui.recording_badge")} · '
-        f"{format_ts(rec.elapsed())}</div>",
+        ui.recording_badge(t("ui.recording_badge"), format_ts(rec.elapsed())),
         unsafe_allow_html=True,
     )
     st.markdown(
         ui.stats(
             [
-                (t("ui.elapsed"), format_ts(rec.elapsed())),
-                (t("ui.segments"), f"{live.counts['mic']} / {live.counts['system']}"),
-                (t("ui.transcribed"), str(worker.done) if worker else "—"),
-                (t("ui.queued"), str(worker.pending) if worker else "—"),
+                (t("ui.elapsed"), format_ts(rec.elapsed()), "clock", "rose"),
+                (
+                    t("ui.segments"),
+                    f"{live.counts['mic']} / {live.counts['system']}",
+                    "headphones",
+                    "violet",
+                ),
+                (t("ui.transcribed"), str(worker.done) if worker else "—", "lines", "emerald"),
+                (t("ui.queued"), str(worker.pending) if worker else "—", "layers", "amber"),
             ]
         ),
         unsafe_allow_html=True,
@@ -502,12 +520,19 @@ def sessions_tab(settings: Settings) -> None:
         return
     lang = settings.ui_language
     by_name = {e.name: e for e in entries}
+    names = list(by_name)
+    picked = st.session_state.get("picked_session")
+    # The option labels are language-dependent and the browser keeps a widget's rendered
+    # labels, so the widget key carries the language; the choice itself lives in
+    # ``picked_session`` and survives a language switch.
     choice = st.selectbox(
         t("ui.pick_session"),
-        list(by_name),
+        names,
+        index=names.index(picked) if picked in names else 0,
         format_func=lambda name: by_name[name].label(lang),
-        key="pick_session",
+        key=f"pick_session-{lang}",
     )
+    st.session_state.picked_session = choice
     entry = by_name[choice]
     if entry.recorded and not entry.has_transcript:
         if st.button(t("ui.transcribe_session"), type="primary"):
@@ -521,11 +546,18 @@ def sessions_tab(settings: Settings) -> None:
 
 
 def main() -> None:
-    st.set_page_config(page_title="Meeting Agent", page_icon="🎙️", layout="wide")
+    st.set_page_config(page_title="Meeting Agent", page_icon=":material/graphic_eq:", layout="wide")
     settings = current_settings()
     st.markdown(ui.CSS, unsafe_allow_html=True)
     sidebar(settings)
-    st.markdown(ui.hero(t("ui.title"), t("ui.tagline")), unsafe_allow_html=True)
+    ollama_up = ollama_models(settings.llm.base_url) is not None
+    chips = [
+        ui.pill(t("ui.offline"), "", "lock"),
+        ui.pill(f"Whisper {settings.whisper.model_size}", "", "mic"),
+        ui.pill(settings.llm.model, "", "cpu"),
+        ui.status_pill("Ollama", ollama_up),
+    ]
+    st.markdown(ui.hero(t("ui.title"), t("ui.tagline"), chips), unsafe_allow_html=True)
     tabs = st.tabs(
         [
             f":material/mic: {t('ui.tab_record')}",

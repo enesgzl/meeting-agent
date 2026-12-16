@@ -137,3 +137,37 @@ def test_components_escape_content():
     assert "<script>" not in html and "&lt;script&gt;" in html
     assert "<mark>bütçe</mark>" in html
     assert ui.transcript_html([seg], "yok-böyle-bir-şey") == ""
+
+
+def test_cli_theme_matches_streamlit_config():
+    """`meeting-agent ui` flags and .streamlit/config.toml must describe the same theme."""
+    import tomllib
+
+    from meeting_agent.ui.theme import SERVER, THEME
+
+    config = tomllib.loads(
+        (Path(__file__).parents[1] / ".streamlit" / "config.toml").read_text("utf-8")
+    )
+    for key, value in {**SERVER, **THEME}.items():
+        node = config
+        for part in key.split("."):
+            node = node[part]
+        assert str(node).lower() == value.lower(), key
+
+
+def test_bundled_fonts_exist():
+    fonts = Path(__file__).parents[1] / "src" / "meeting_agent" / "ui" / "static" / "fonts"
+    from meeting_agent.ui import components as ui
+
+    for name in ("inter-latin", "inter-latin-ext", "jakarta-latin", "jetbrains-mono-latin"):
+        assert (fonts / f"{name}.woff2").is_file()
+        assert f"app/static/fonts/{name}.woff2" in ui.CSS
+
+
+def test_summary_box_stays_one_html_block():
+    from meeting_agent.ui import components as ui
+
+    html = ui.summary_box("**Konuşulanlar:** bütçe\n\nKararlar:\n- <b>A</b>\n- B", "Özet")
+    assert "\n" not in html
+    assert "**" not in html
+    assert "• &lt;b&gt;A&lt;/b&gt;<br>• B" in html

@@ -565,18 +565,13 @@ def ui(port: int = typer.Option(8501, help="Local port")) -> None:
     import subprocess
     import sys
 
+    from meeting_agent.ui.theme import cli_flags
+
     app_path = Path(__file__).parent / "ui" / "app.py"
     cmd = [
         sys.executable, "-m", "streamlit", "run", str(app_path),
-        "--server.address", "127.0.0.1",
         "--server.port", str(port),
-        "--server.headless", "true",
-        "--browser.gatherUsageStats", "false",
-        "--theme.base", "light",
-        "--theme.primaryColor", "#4f46e5",
-        "--theme.secondaryBackgroundColor", "#f7f8fc",
-        "--theme.textColor", "#111827",
-        "--client.toolbarMode", "minimal",
+        *cli_flags(),
     ]  # fmt: skip
     console.print(f"http://127.0.0.1:{port}")
     raise typer.Exit(subprocess.call(cmd))

@@ -76,9 +76,38 @@ def load_audio(audio: str | Path | np.ndarray) -> np.ndarray:
     pcm = _read_pcm16_wav(Path(audio))
     if pcm is not None:
         return pcm
-    from faster_whisper import decode_audio
+    return _decode_with_av(Path(audio))
 
-    return decode_audio(str(audio), sampling_rate=SAMPLE_RATE)
+
+def _decode_with_av(path: Path) -> np.ndarray:
+    """Decode with PyAV directly.
+
+    faster_whisper.decode_audio passes ``metadata_errors=`` to ``av.open``, which
+    PyAV 19 removed, so mp3/m4a/... uploads crashed. This is the same decode
+    without that argument.
+    """
+    import av
+
+    resampler = av.AudioResampler(format="s16", layout="mono", rate=SAMPLE_RATE)
+    chunks: list[np.ndarray] = []
+    with av.open(str(path), mode="r") as container:
+        if not container.streams.audio:
+            raise ValueError(f"no audio stream in {path.name}")
+        stream = container.streams.audio[0]
+        frames = container.decode(stream)
+        while True:
+            try:
+                frame = next(frames)
+            except StopIteration:
+                break
+            except av.error.InvalidDataError:
+                continue  # skip a corrupt frame, as faster-whisper does
+            frame.pts = None
+            chunks.extend(out.to_ndarray().reshape(-1) for out in resampler.resample(frame))
+        chunks.extend(out.to_ndarray().reshape(-1) for out in resampler.resample(None))
+    if not chunks:
+        return np.zeros(0, dtype=np.float32)
+    return np.concatenate(chunks).astype(np.float32) / 32768.0
 
 
 def _read_pcm16_wav(path: Path) -> np.ndarray | None:

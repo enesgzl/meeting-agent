@@ -141,6 +141,8 @@ program açılmaz.
 - Ağa yalnızca şunlar çıkar: `localhost`'taki Ollama ve ilk kullanımda Whisper modelinin
   indirilmesi. Streamlit kullanım istatistikleri kapalıdır ve arayüz yalnızca
   `127.0.0.1`'i dinler.
+- Arayüz yazı tipleri (Inter, Plus Jakarta Sans, JetBrains Mono; SIL OFL 1.1) projeyle
+  birlikte gelir (`ui/static/fonts`). Arayüz internetten hiçbir dosya çekmez.
 
 ## Ölçümler
 
@@ -279,6 +281,8 @@ with per-stage timings are written to `logs\meeting_agent.jsonl`.
   - the one-time Whisper model download.
 
   Streamlit usage statistics are disabled.
+- The UI fonts (Inter, Plus Jakarta Sans, JetBrains Mono; SIL OFL 1.1) are bundled in
+  `ui/static/fonts`. The UI loads nothing from the internet.
 
 ### Measurements
 

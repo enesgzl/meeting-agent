@@ -24,6 +24,27 @@ def test_load_wav_fast_path(wav_file):
     assert np.abs(samples).max() <= 1.0
 
 
+@pytest.mark.parametrize("codec,ext", [("mp3", "mp3"), ("aac", "m4a")])
+def test_load_compressed_audio(wav_file, tmp_path, codec, ext):
+    """mp3/m4a go through PyAV; faster_whisper.decode_audio crashed on PyAV 19
+    (``metadata_errors`` keyword), so load_audio must not depend on it."""
+    av = pytest.importorskip("av")
+    path = tmp_path / f"clip.{ext}"
+    with av.open(str(wav_file)) as src, av.open(str(path), "w") as dst:
+        stream = dst.add_stream(codec, rate=16000)
+        stream.codec_context.layout = "mono"
+        for frame in src.decode(audio=0):
+            frame.pts = None
+            for packet in stream.encode(frame):
+                dst.mux(packet)
+        for packet in stream.encode(None):
+            dst.mux(packet)
+    samples = load_audio(path)
+    assert samples.dtype == np.float32
+    assert abs(len(samples) - 160000) < 16000 * 0.2  # encoder padding only
+    assert np.abs(samples).max() <= 1.0
+
+
 def test_transcriber_passes_speed_and_safety_options(fake_factory, wav_file):
     settings = WhisperSettings(device="cpu", model_size="small", beam_size=1)
     tr = WhisperTranscriber(settings, model_factory=fake_factory)
