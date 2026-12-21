@@ -13,6 +13,7 @@ language = "tr"
 beam_size = 1
 vad_filter = true
 condition_on_previous_text = false
+# hotwords = "Kaan, Elif, Kubernetes"   # names and terms expected in every meeting
 
 [llm]
 base_url = "http://localhost:11434"   # must be localhost
@@ -31,4 +32,5 @@ segment_seconds = 30
 [analysis]
 window_minutes = 6
 overlap_seconds = 30
+template = "general"        # general | sprint | client | legal
 evidence_min_score = 80

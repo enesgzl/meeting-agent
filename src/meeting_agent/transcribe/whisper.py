@@ -10,7 +10,7 @@ import gc
 import os
 import sys
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -86,28 +86,75 @@ def _decode_with_av(path: Path) -> np.ndarray:
     PyAV 19 removed, so mp3/m4a/... uploads crashed. This is the same decode
     without that argument.
     """
+    chunks = list(_iter_av(path))
+    if not chunks:
+        return np.zeros(0, dtype=np.float32)
+    return np.concatenate(chunks).astype(np.float32) / 32768.0
+
+
+def _iter_av(path: Path) -> Iterator[np.ndarray]:
+    """Decoded int16 mono 16 kHz chunks, one per codec frame."""
     import av
 
     resampler = av.AudioResampler(format="s16", layout="mono", rate=SAMPLE_RATE)
-    chunks: list[np.ndarray] = []
     with av.open(str(path), mode="r") as container:
         if not container.streams.audio:
             raise ValueError(f"no audio stream in {path.name}")
         stream = container.streams.audio[0]
-        frames = container.decode(stream)
-        while True:
+        # packet by packet: an error inside container.decode() ends that generator, which
+        # would silently drop everything after one corrupt packet
+        for packet in container.demux(stream):
             try:
-                frame = next(frames)
-            except StopIteration:
-                break
+                frames = packet.decode()
             except av.error.InvalidDataError:
-                continue  # skip a corrupt frame, as faster-whisper does
-            frame.pts = None
-            chunks.extend(out.to_ndarray().reshape(-1) for out in resampler.resample(frame))
-        chunks.extend(out.to_ndarray().reshape(-1) for out in resampler.resample(None))
-    if not chunks:
-        return np.zeros(0, dtype=np.float32)
-    return np.concatenate(chunks).astype(np.float32) / 32768.0
+                continue
+            for frame in frames:
+                frame.pts = None
+                for out in resampler.resample(frame):
+                    yield out.to_ndarray().reshape(-1)
+        for out in resampler.resample(None):
+            yield out.to_ndarray().reshape(-1)
+
+
+def audio_duration(path: Path) -> float | None:
+    """Length in seconds from the container header; None when it does not say."""
+    try:
+        import av
+
+        with av.open(str(path), mode="r") as container:
+            return container.duration / 1_000_000 if container.duration else None
+    except (ImportError, OSError, ValueError):  # av errors derive from these
+        return None
+
+
+def iter_audio_blocks(
+    path: Path, seconds: float, search_seconds: float = 10.0
+) -> Iterator[np.ndarray]:
+    """Decode a file in blocks of about ``seconds``, cut at the quietest moment of the last
+    ``search_seconds`` so that no word is split. Memory use does not grow with the file."""
+    size, search = int(seconds * SAMPLE_RATE), int(search_seconds * SAMPLE_RATE)
+    pending: list[np.ndarray] = []
+    held = 0
+    for chunk in _iter_av(path):
+        pending.append(chunk)
+        held += len(chunk)
+        while held >= size:
+            samples = np.concatenate(pending)
+            cut = _quiet_cut(samples[:size], search)
+            yield samples[:cut].astype(np.float32) / 32768.0
+            pending, held = [samples[cut:]], len(samples) - cut
+    if held:
+        yield np.concatenate(pending).astype(np.float32) / 32768.0
+
+
+def _quiet_cut(samples: np.ndarray, search: int, frame: int = SAMPLE_RATE // 5) -> int:
+    """Index in the middle of the quietest 0.2 s within the last ``search`` samples."""
+    n = min(search, len(samples) // 2) // frame
+    if n < 1:
+        return len(samples)
+    start = len(samples) - n * frame
+    level = np.abs(samples[start:].astype(np.float32)).reshape(n, frame).mean(axis=1)
+    return start + int(level.argmin()) * frame + frame // 2
 
 
 def _read_pcm16_wav(path: Path) -> np.ndarray | None:
@@ -124,6 +171,16 @@ def _read_pcm16_wav(path: Path) -> np.ndarray | None:
     except (wave.Error, EOFError):
         return None
     return np.frombuffer(frames, dtype="<i2").astype(np.float32) / 32768.0
+
+
+def vocabulary_prompt(words: str | None, language: str | None) -> str | None:
+    """Expected words as a punctuated sentence. A bare list ("sprint, backlog, deploy")
+    was measured to make Whisper drop full stops, because it imitates its prompt's style."""
+    if not words:
+        return None
+    if language == "tr":
+        return f"Merhaba, toplantıya başlayalım. Konular: {words}."
+    return f"Hello, let's start the meeting. Topics: {words}."
 
 
 @dataclass
@@ -239,6 +296,7 @@ class WhisperTranscriber:
             vad_parameters={"min_silence_duration_ms": s.vad_min_silence_ms},
             condition_on_previous_text=s.condition_on_previous_text,
             word_timestamps=s.word_timestamps,
+            hotwords=vocabulary_prompt(s.hotwords, s.language),
         )
         segments: list[Segment] = []
         for seg in seg_iter:  # generator: decoding happens while iterating

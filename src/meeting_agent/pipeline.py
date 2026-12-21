@@ -9,12 +9,21 @@ from meeting_agent.cache import cache_key, file_digest, load_model, save_model
 from meeting_agent.config import Settings
 from meeting_agent.logging_utils import Timings, get_logger
 from meeting_agent.schemas import Transcript
-from meeting_agent.transcribe.whisper import ProgressFn, WhisperTranscriber
+from meeting_agent.transcribe.merge import merge_transcripts
+from meeting_agent.transcribe.whisper import (
+    SAMPLE_RATE,
+    ProgressFn,
+    WhisperTranscriber,
+    audio_duration,
+    iter_audio_blocks,
+)
 
 log = get_logger("pipeline")
 
 TRANSCRIPT_JSON = "transcript.json"
 TRANSCRIPT_TXT = "transcript.txt"
+LONG_FILE_SECONDS = 600.0  # longer uploads are decoded and transcribed block by block
+BLOCK_SECONDS = 300.0
 
 # Whisper settings that change the transcript (device/threads do not).
 _TRANSCRIPT_FIELDS = {
@@ -37,7 +46,35 @@ def session_dir_for_file(settings: Settings, audio: Path) -> Path:
 def transcript_cache_key(settings: Settings, digests: list[str], compute_type: str) -> str:
     w = settings.whisper.model_dump(include=_TRANSCRIPT_FIELDS)
     w["compute_type"] = compute_type
+    if settings.whisper.hotwords:  # only when set, so older transcripts stay cached
+        w["hotwords"] = settings.whisper.hotwords
     return cache_key("transcript", digests, w)
+
+
+def transcribe_long(
+    transcriber: WhisperTranscriber,
+    audio: Path,
+    *,
+    speaker: str | None = None,
+    progress: ProgressFn | None = None,
+) -> Transcript:
+    """Transcribe a file of any length, holding only one block of it in memory."""
+    total = audio_duration(audio)
+    if total is None or total <= LONG_FILE_SECONDS:
+        return transcriber.transcribe(audio, speaker=speaker, progress=progress).transcript
+    parts: list[Transcript] = []
+    offset = 0.0
+    for block in iter_audio_blocks(audio, BLOCK_SECONDS):
+
+        def on_progress(done: float, _: float, start: float = offset) -> None:
+            if progress:
+                progress(min(total, start + done), total)
+
+        result = transcriber.transcribe(block, offset=offset, speaker=speaker, progress=on_progress)
+        parts.append(result.transcript)
+        offset += len(block) / SAMPLE_RATE
+    merged = merge_transcripts(*parts)
+    return merged.model_copy(update={"duration": offset, "sources": [str(audio)]})
 
 
 def transcribe_file(
@@ -67,12 +104,12 @@ def transcribe_file(
         with timings.stage("whisper_load"):
             transcriber.load()
         with timings.stage("transcribe"):
-            result = transcriber.transcribe(audio, speaker=speaker, progress=progress)
+            transcript = transcribe_long(transcriber, audio, speaker=speaker, progress=progress)
     finally:
         with timings.stage("whisper_release"):
             transcriber.close()
 
-    transcript = result.transcript.model_copy(update={"cache_key": key})
+    transcript = transcript.model_copy(update={"cache_key": key})
     save_model(json_path, transcript)
     (out_dir / TRANSCRIPT_TXT).write_text(transcript.render() + "\n", encoding="utf-8")
     return transcript, out_dir, False

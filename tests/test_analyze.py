@@ -267,8 +267,10 @@ def test_analysis_end_to_end(transcript, settings, tmp_path):
     assert analysis.rejected_count >= 3 + 1 + 1  # 3 hallucinations, 1 owner, >=1 due
     assert analysis.summary.startswith("Ekip")
     labels = [r["label"] for r in llm.requests]
-    assert labels == ["window-0", "window-1", "window-2", "supersede", "summary"]
-    assert analysis.llm_calls == 5
+    assert labels == ["window-0", "window-1", "window-2", "supersede", "summary", "title"]
+    assert analysis.llm_calls == 6
+    assert analysis.title == "Ödeme ve mobil yayın planı"
+    assert analysis.tags == ["ödeme", "mobil"]  # "uzay" is not in the notes
 
 
 def test_window_requests_use_schema_and_turkish_prompt(transcript, settings, tmp_path):
@@ -289,7 +291,7 @@ def test_cache_prevents_repeat_work(transcript, settings, tmp_path):
     (tmp_path / "out" / "analysis.json").unlink()
     _, cached, llm3 = run(transcript, settings, tmp_path)
     assert not cached
-    assert [r["label"] for r in llm3.requests] == ["supersede", "summary"]
+    assert [r["label"] for r in llm3.requests] == ["supersede", "summary", "title"]
 
 
 def test_cache_invalidated_by_model_change(transcript, settings, tmp_path):
@@ -297,7 +299,7 @@ def test_cache_invalidated_by_model_change(transcript, settings, tmp_path):
     settings.llm.model = "qwen2.5:7b"
     _, cached, llm = run(transcript, settings, tmp_path)
     assert not cached
-    assert len(llm.requests) == 5
+    assert len(llm.requests) == 6
 
 
 def test_invalid_json_retried_once(transcript, settings, tmp_path):
@@ -338,7 +340,7 @@ def test_summary_is_streamed(transcript, settings, tmp_path):
     analysis, _, _ = run(transcript, settings, tmp_path, events=events)
     assert len(pieces) > 1
     assert "".join(pieces).strip() == analysis.summary
-    assert stages == ["supersede", "summary"]
+    assert stages == ["supersede", "summary", "title"]
     assert done == [(0, False), (1, False), (2, False)]
 
 

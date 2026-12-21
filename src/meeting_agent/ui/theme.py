@@ -35,6 +35,7 @@ SERVER: dict[str, str] = {
     "server.address": "127.0.0.1",
     "server.headless": "true",
     "server.enableStaticServing": "true",
+    "server.maxUploadSize": "2048",  # MB; a two-hour WAV is over the default 200
     "browser.gatherUsageStats": "false",
     "client.toolbarMode": "minimal",
 }

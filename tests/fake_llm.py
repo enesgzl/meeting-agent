@@ -106,6 +106,7 @@ class ScriptedLLM:
         self.bad_json_left = bad_json_first
         self.supersede = supersede or self._default_supersede
         self.summary = summary
+        self.title = {"title": "Ödeme ve mobil yayın planı", "tags": ["#Ödeme", "uzay", "mobil"]}
 
     @staticmethod
     def _default_supersede(listing: str) -> list[dict]:
@@ -140,6 +141,11 @@ class ScriptedLLM:
                 )
         elif label == "supersede":
             text = json.dumps({"superseded": self.supersede(user)}, ensure_ascii=False)
+        elif label == "title":
+            text = json.dumps(self.title, ensure_ascii=False)
+        elif label == "sections":
+            keys = schema["properties"]
+            text = json.dumps({k: v["enum"][i % 2] for i, (k, v) in enumerate(keys.items())})
         else:
             text = self.summary
         if on_token:

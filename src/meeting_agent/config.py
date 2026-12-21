@@ -46,6 +46,9 @@ class WhisperSettings(BaseModel):
     vad_min_silence_ms: int = Field(default=500, ge=0)
     condition_on_previous_text: bool = False
     word_timestamps: bool = False
+    # Words Whisper should expect (names, products, jargon), comma separated. Templates add
+    # their own list. Biases decoding only.
+    hotwords: str | None = None
     cpu_threads: int = Field(default=0, ge=0)  # 0 = library default
     download_root: Path | None = None
     # Download a missing model from Hugging Face (one-time). Cached models never touch
@@ -92,6 +95,7 @@ class AnalysisSettings(BaseModel):
     window_minutes: float = Field(default=6.0, ge=1.0, le=30.0)
     overlap_seconds: float = Field(default=30.0, ge=0.0, le=300.0)
     evidence_min_score: float = Field(default=80.0, ge=0.0, le=100.0)
+    template: str = "general"  # see templates.py: general | sprint | client | legal
 
 
 class Settings(BaseSettings):

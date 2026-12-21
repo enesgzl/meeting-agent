@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import json
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
@@ -98,6 +98,21 @@ class OllamaClient:
         on_token: TokenFn | None = None,
         label: str = "",
     ) -> LLMResponse:
+        parts: list[str] = []
+        for piece in self.stream(messages, schema=schema, label=label):
+            parts.append(piece)
+            if on_token:
+                on_token(piece)
+        return LLMResponse("".join(parts), self.calls[-1])
+
+    def stream(
+        self,
+        messages: list[dict[str, str]],
+        *,
+        schema: dict[str, Any] | None = None,
+        label: str = "",
+    ) -> Iterator[str]:
+        """Yield the answer piece by piece; the call is logged once it is complete."""
         if len(self.calls) >= self.settings.max_calls_per_run:
             raise LLMBudgetExceeded(
                 f"LLM call budget exhausted ({self.settings.max_calls_per_run} calls)"
@@ -111,7 +126,6 @@ class OllamaClient:
         }
         if schema is not None:
             body["format"] = schema
-        parts: list[str] = []
         final: dict[str, Any] = {}
         t0 = time.perf_counter()
         try:
@@ -127,9 +141,7 @@ class OllamaClient:
                         raise LLMError(f"Ollama error: {chunk['error']}")
                     piece = chunk.get("message", {}).get("content", "")
                     if piece:
-                        parts.append(piece)
-                        if on_token:
-                            on_token(piece)
+                        yield piece
                     if chunk.get("done"):
                         final = chunk
         except httpx.HTTPError as exc:
@@ -162,7 +174,6 @@ class OllamaClient:
                 prompt_tokens,
                 self.settings.num_ctx,
             )
-        return LLMResponse("".join(parts), stats)
 
     def ping(self) -> bool:
         try:

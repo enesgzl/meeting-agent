@@ -2,18 +2,21 @@
 
 from __future__ import annotations
 
+import json
 import re
 
 from pydantic import ValidationError
-from rapidfuzz import fuzz
+from rapidfuzz import fuzz, process
 
-from meeting_agent.analyze.llm import LLMClient, TokenFn
+from meeting_agent.analyze.llm import LLMClient, LLMError, TokenFn
 from meeting_agent.analyze.prompts import (
     DECISION_NOTE,
+    SECTIONS_SYSTEM,
     SUMMARY_SYSTEM,
     SUMMARY_USER,
     SUPERSEDE_SYSTEM,
     TASK_NOTE,
+    TITLE_SYSTEM,
     pick,
 )
 from meeting_agent.logging_utils import get_logger
@@ -21,6 +24,8 @@ from meeting_agent.schemas import (
     ActionItem,
     Decision,
     LLMSupersedeOutput,
+    LLMTitle,
+    SummarySection,
     WindowAnalysis,
     format_ts,
 )
@@ -241,3 +246,116 @@ def clean_summary(text: str) -> str:
         if all(fuzz.token_set_ratio(normalize(s), normalize(k)) < 80 for k in kept):
             kept.append(s)
     return " ".join(kept[:MAX_SUMMARY_SENTENCES])
+
+
+MAX_TITLE_CHARS = 70
+MAX_NOTES = 40
+# words that say nothing about the subject; a title made only of these is replaced
+_GENERIC = {
+    "toplantı", "toplantısı", "özet", "özeti", "gün", "sonu", "hafta", "haftalık", "durum",
+    "durumu", "genel", "notları", "karar", "kararlar", "kararları", "konular", "konuları",
+    "görev", "görevler", "plan", "planı", "ve", "ile", "için",
+    "meeting", "summary", "notes", "weekly", "the", "and", "of", "status", "decisions",
+    "discussion",
+}  # fmt: skip
+
+
+def _spoken(word: str, vocabulary: list[str]) -> bool:
+    """The word, give or take a suffix, occurs in the transcript. Catches both invented
+    topics and the garbled words small models produce ("erteşine")."""
+    return process.extractOne(word, vocabulary, scorer=fuzz.ratio, score_cutoff=75) is not None
+
+
+def _spoken_part(title: str, vocabulary: list[str]) -> str:
+    """The title up to its first word nobody said, without a dangling "ve"/"kararı" at the
+    end; "" when fewer than two subject words are left or the title is generic."""
+    kept: list[str] = []
+    for word in title.split():
+        parts = normalize(word).split()
+        if not all(w in _GENERIC or _spoken(w, vocabulary) for w in parts):
+            break
+        kept.append(word)
+    if len(kept) < len(title.split()):
+        while kept and set(normalize(kept[-1]).split()) <= _GENERIC:
+            kept.pop()
+    subject = [w for w in kept if not set(normalize(w).split()) <= _GENERIC]
+    complete = len(kept) == len(title.split())
+    return " ".join(kept).rstrip(",:;-") if len(subject) >= (1 if complete else 2) else ""
+
+
+def write_title(
+    summary: str, notes: list[str], spoken: str, client: LLMClient, lang: str
+) -> tuple[str | None, list[str]]:
+    """A short title and up to 3 tags, checked against the transcript text (``spoken``).
+
+    A title is cut at the first word nobody said; if too little is left, or it is generic,
+    one made from the tags is used. These are extras: any failure returns (None, [])
+    and the analysis goes on.
+    """
+    source = "\n".join([summary, *(f"- {n}" for n in notes[:MAX_NOTES])]).strip()
+    if not source:
+        return None, []
+    messages = [
+        {"role": "system", "content": pick(TITLE_SYSTEM, lang)},
+        {"role": "user", "content": source},
+    ]
+    try:
+        resp = client.chat(messages, schema=LLMTitle.model_json_schema(), label="title")
+        out = LLMTitle.model_validate_json(resp.text)
+    except (LLMError, ValidationError) as exc:
+        log.warning("no title/tags: %s", exc)
+        return None, []
+    vocabulary = sorted({w for w in normalize(spoken).split() if len(w) >= 3})
+    tags: list[str] = []
+    for raw in out.tags:
+        words = normalize(raw.replace("_", " ")).split()
+        if words and len(words) <= 2 and all(_spoken(w, vocabulary) for w in words):
+            tag = "-".join(words)
+            if tag not in tags and not set(words) <= _GENERIC:
+                tags.append(tag)
+    title = " ".join(out.title.replace("*", "").strip(" \"'“”.#").split())
+    checked = _spoken_part(title, vocabulary)
+    if checked != title:
+        log.info("title %r not fully in the transcript; using %r", title, checked or tags)
+        title = checked or ", ".join(x.replace("-", " ") for x in tags)
+        title = title[:1].replace("i", "İ").upper() + title[1:]
+    if len(title) > MAX_TITLE_CHARS:
+        title = title[:MAX_TITLE_CHARS].rsplit(" ", 1)[0] + "…"
+    return title or None, tags
+
+
+def assign_sections(
+    notes: list[str], sections: dict[str, str], client: LLMClient, lang: str
+) -> list[SummarySection]:
+    """Sort the notes under the template's headings. The model returns only a heading per
+    note, so the text is always one that was extracted before."""
+    notes = list(dict.fromkeys(notes))[:MAX_NOTES]
+    if not notes or not sections:
+        return []
+    keys = [f"n{i}" for i in range(1, len(notes) + 1)]
+    schema = {
+        "type": "object",
+        "properties": {k: {"type": "string", "enum": [*sections, "other"]} for k in keys},
+        "required": keys,
+    }
+    headings = "\n".join(f"- {k}: {title}" for k, title in sections.items())
+    messages = [
+        {"role": "system", "content": pick(SECTIONS_SYSTEM, lang).format(sections=headings)},
+        {
+            "role": "user",
+            "content": "\n".join(f"{k}: {n}" for k, n in zip(keys, notes, strict=True)),
+        },
+    ]
+    try:
+        chosen = json.loads(client.chat(messages, schema=schema, label="sections").text)
+    except (LLMError, ValueError) as exc:
+        log.warning("notes not sorted into sections: %s", exc)
+        return []
+    if not isinstance(chosen, dict):
+        return []
+    result = []
+    for key, title in sections.items():
+        items = [n for k, n in zip(keys, notes, strict=True) if chosen.get(k) == key]
+        if items:
+            result.append(SummarySection(title=title, items=items))
+    return result

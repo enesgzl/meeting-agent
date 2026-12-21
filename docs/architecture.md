@@ -15,7 +15,10 @@ Windows 11 with an RTX 3050 Ti (4 GB). Those are marked *(observed)*.
 | `transcribe/` | `whisper` (faster-whisper wrapper), `session` (per-segment cache, `LiveTranscriber`), `merge` (two channels → one transcript, echo filter), `benchmark`. |
 | `analyze/` | `chunking` (time windows), `llm` (Ollama client), `prompts`, `extract` (per-window grounding), `evidence` (fuzzy matching), `reduce` (dedupe, supersede, summary), `analyzer` (orchestration + caches). |
 | `evaluation.py` | Matches action items against ground truth: precision, recall, owner/due accuracy. |
-| `export.py` | Markdown and JSON output. |
+| `export.py`, `ics.py` | Markdown, JSON and iCalendar output. |
+| `store.py` | SQLite (`meetings.db`): tasks, titles, tags and the user's edits. |
+| `dates.py` | Turns spoken due dates into calendar days, without the LLM. |
+| `templates.py` | Meeting types: summary headings and Whisper terms. |
 | `cli.py`, `ui/` | Typer CLI and Streamlit app. Both call the same functions. |
 
 ## Recording
@@ -58,6 +61,12 @@ Windows 11 with an RTX 3050 Ti (4 GB). Those are marked *(observed)*.
   segment is dropped when it fuzzy-matches (`partial_ratio ≥ 80`) the system text within
   ±2 s. The system texts in that range are joined first, because Whisper cuts the two
   channels at different points.
+
+- **Long uploads are decoded in blocks.** Files over 10 minutes are cut at a quiet moment
+  about every 5 minutes. Peak process memory was the same for a 15- and a 25-minute file
+  *(observed)*.
+- **Whisper terms are passed as a sentence, not a list.** With a bare comma list Whisper
+  copied the style and dropped full stops *(observed)*.
 
 ## VRAM budget
 
@@ -104,6 +113,11 @@ delta. On Windows (WDDM), NVML cannot report per-process usage.
    - When there are at least two decisions, one LLM call marks earlier decisions that a
      later one replaced. A topic-overlap check guards it.
    - A final streamed call writes the summary from the per-window notes.
+   - One call writes a title and tags. The title is cut at the first word that is not in
+     the transcript; the 3B model invented words *(observed)*.
+   - With a template, one call assigns existing notes to its headings. The template is
+     **not** part of the extraction prompt: its wording leaked into the results
+     *(observed)*.
 5. **Caches and budget.**
    - Each window result and the final analysis are cached under a key built from:
      - the transcript;
@@ -112,6 +126,17 @@ delta. On Windows (WDDM), NVML cannot report per-process usage.
      - the language and thresholds.
    - Every LLM call is logged with tokens and timings, and counts against
      `max_calls_per_run`.
+
+## Store and UI
+
+- **`analysis.json` stays the record of what the LLM said.** `store.py` imports its tasks
+  once per analysis. A task the user edited or deleted is not overwritten by a later
+  analysis, and exports use the edited data.
+- **Navigation is one `session_state` key plus the `page` query parameter.** Each page is a
+  module in `ui/`.
+- **Fragments** redraw only the archive, task list, transcript search, chat and live
+  recording. A button inside a fragment that changes the page must call `st.rerun()`: a
+  callback would redraw only the fragment *(observed)*. `AppTest` does not catch this.
 
 ## Testing
 

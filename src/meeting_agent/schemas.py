@@ -128,6 +128,11 @@ class LLMWindowOutput(BaseModel):
     action_items: list[LLMActionItem] = Field(default_factory=list, max_length=10)
 
 
+class LLMTitle(BaseModel):
+    title: str
+    tags: list[str] = Field(default_factory=list, max_length=3)
+
+
 class LLMSupersede(BaseModel):
     old_id: int
     new_id: int
@@ -157,7 +162,9 @@ class Decision(BaseModel):
 class ActionItem(BaseModel):
     task: str
     owner: str | None = None
-    due: str | None = None
+    due: str | None = None  # as spoken
+    due_date: str | None = None  # ISO day; set from the task store on export
+    status: str = "open"  # open | doing | done; the user's, never guessed by the model
     evidence_quote: str
     timestamp: float | None = None
     evidence_score: float | None = None
@@ -184,8 +191,17 @@ class WindowAnalysis(BaseModel):
     cache_key: str | None = None
 
 
+class SummarySection(BaseModel):
+    title: str
+    items: list[str] = Field(default_factory=list)
+
+
 class MeetingAnalysis(BaseModel):
+    title: str | None = None
+    tags: list[str] = Field(default_factory=list)
+    template: str = "general"
     summary: str = ""
+    sections: list[SummarySection] = Field(default_factory=list)  # template headings
     window_summaries: list[list[str]] = Field(default_factory=list)
     decisions: list[Decision] = Field(default_factory=list)
     action_items: list[ActionItem] = Field(default_factory=list)

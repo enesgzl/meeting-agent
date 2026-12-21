@@ -27,7 +27,10 @@ WINDOW_SCHEMA = LLMWindowOutput.model_json_schema()
 
 
 def request_window(
-    window: Window, client: LLMClient, lang: str, on_token: TokenFn | None = None
+    window: Window,
+    client: LLMClient,
+    lang: str,
+    on_token: TokenFn | None = None,
 ) -> LLMWindowOutput:
     """Ask the LLM for one window; one bounded retry on schema failure."""
     from meeting_agent.schemas import format_ts

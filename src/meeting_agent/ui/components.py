@@ -7,9 +7,10 @@ Icons are inline SVG (stroke style, 24x24 grid) so the UI needs no icon font or 
 
 from __future__ import annotations
 
+import re
 from html import escape
 
-from meeting_agent.export import DASH, short_ts
+from meeting_agent.export import DASH, due_text, short_ts
 from meeting_agent.i18n import t
 from meeting_agent.schemas import ActionItem, Decision, RejectedItem, Segment
 
@@ -104,24 +105,8 @@ svg.ma-i { flex: 0 0 auto; vertical-align: -0.15em; }
 .ma-pill .dot { width: .45rem; height: .45rem; border-radius: 999px; background: currentColor;
   box-shadow: 0 0 0 3px color-mix(in srgb, currentColor 22%, transparent); }
 
-/* ---- tabs: top level = segmented control (nested meeting tabs keep the underline) -- */
-.block-container > [data-testid="stVerticalBlock"] > [data-testid="stTabs"] > div > [role="tablist"] {
-  gap: .25rem; background: #fff; border: 1px solid var(--ma-border); border-radius: 14px;
-  padding: .3rem; width: fit-content; max-width: 100%; box-shadow: var(--ma-shadow);
-  margin-bottom: .6rem; }
-.block-container > [data-testid="stVerticalBlock"] > [data-testid="stTabs"] > div > [role="tablist"] > [data-testid="stTab"] {
-  height: 2.45rem; padding: 0 1.15rem; border-radius: 10px; color: var(--ma-muted);
-  transition: background .15s, color .15s; }
-.block-container > [data-testid="stVerticalBlock"] > [data-testid="stTabs"] > div > [role="tablist"] > [data-testid="stTab"] p {
-  font-weight: 600; font-size: .92rem; color: inherit; }
-.block-container > [data-testid="stVerticalBlock"] > [data-testid="stTabs"] > div > [role="tablist"] > [data-testid="stTab"]:hover {
-  color: var(--ma-text); background: #f3f4fa; }
-.block-container > [data-testid="stVerticalBlock"] > [data-testid="stTabs"] > div > [role="tablist"] > [data-testid="stTab"][aria-selected="true"] {
-  color: #fff; background: linear-gradient(135deg, #6a5cff, #4b3fe0);
-  box-shadow: 0 4px 12px rgba(91, 76, 240, .35); }
-.block-container > [data-testid="stVerticalBlock"] > [data-testid="stTabs"] > div > [role="tablist"] > [data-testid="stTab"] > div:not([data-testid]) {
-  display: none; }
-[data-testid="stTabs"] [data-testid="stTabs"] [data-testid="stTab"] p { font-weight: 600; }
+/* ---- tabs of a meeting ---------------------------------------------------------- */
+[data-testid="stTab"] p { font-weight: 600; }
 
 /* ---- widgets ------------------------------------------------------------------ */
 [data-testid="stBaseButton-primary"] { background: linear-gradient(135deg, #6a5cff, #4b3fe0);
@@ -223,7 +208,7 @@ svg.ma-i { flex: 0 0 auto; vertical-align: -0.15em; }
 .ma-panel { background: var(--ma-card); border: 1px solid var(--ma-border); border-radius: 16px;
   padding: .35rem 1rem; box-shadow: var(--ma-shadow); }
 .ma-compact { list-style: none; padding: 0; margin: 0; }
-.ma-compact li { padding: .6rem 0; border-bottom: 1px solid #f0f2f7; display: flex;
+.ma-compact li { margin-left: 0; padding: .6rem 0; border-bottom: 1px solid #f0f2f7; display: flex;
   gap: .65rem; align-items: baseline; }
 .ma-compact li:last-child { border-bottom: 0; }
 .ma-compact .txt { flex: 1 1 auto; color: #1e293b; line-height: 1.5; }
@@ -256,7 +241,7 @@ svg.ma-i { flex: 0 0 auto; vertical-align: -0.15em; }
   50% { opacity: .35; transform: scale(.8); } }
 
 .ma-steps { counter-reset: step; list-style: none; padding: 0; margin: .2rem 0 1rem 0; }
-.ma-steps li { counter-increment: step; display: flex; gap: .8rem; align-items: center;
+.ma-steps li { margin-left: 0; counter-increment: step; display: flex; gap: .8rem; align-items: center;
   padding: .7rem .9rem; color: var(--ma-text); background: var(--ma-card);
   border: 1px solid var(--ma-border); border-radius: 14px; margin-bottom: .5rem;
   box-shadow: var(--ma-shadow); }
@@ -276,6 +261,109 @@ svg.ma-i { flex: 0 0 auto; vertical-align: -0.15em; }
   color: var(--ma-muted); padding: 1.6rem 1rem; text-align: center; font-size: .92rem;
   border: 1.5px dashed #d8dcea; border-radius: 16px; background: rgba(255, 255, 255, .6); }
 .ma-empty svg { color: #b4bccf; }
+/* ---- navigation ----------------------------------------------------------------- */
+.st-key-nav { gap: .2rem; }
+[data-testid="stSidebarHeader"] { height: 2.4rem; padding-bottom: 0; margin-bottom: .4rem; }
+.st-key-nav button { justify-content: flex-start; padding: .5rem .8rem; border-radius: 10px;
+  font-weight: 600; }
+.st-key-nav button > div { justify-content: flex-start; }
+.st-key-nav [data-testid="stBaseButton-tertiary"] { color: #aeb8d8; }
+.st-key-nav [data-testid="stBaseButton-tertiary"]:hover { color: #fff;
+  background: rgba(255, 255, 255, .06); }
+.st-key-nav-live button { background: rgba(225, 29, 72, .16); color: #fda4af;
+  border-color: rgba(251, 113, 133, .4); }
+
+/* ---- page header, tags, meeting rows --------------------------------------------- */
+.ma-page-head { margin: .2rem 0 1rem 0; }
+.ma-page-head h1 { font-size: 1.75rem; font-weight: 800; margin: 0; padding: 0; line-height: 1.2;
+  color: var(--ma-text); }
+.ma-page-head p { margin: .3rem 0 0 0; color: var(--ma-muted); font-size: .98rem; }
+.ma-tag { display: inline-block; font-size: .78rem; font-weight: 600; color: #4338ca;
+  background: var(--ma-accent-soft); border-radius: 6px; padding: .08rem .45rem; }
+.ma-tags { display: inline-flex; flex-wrap: wrap; gap: .35rem; }
+[class*="st-key-mrow-"], [class*="st-key-panel-"] { background: var(--ma-card);
+  border-radius: 14px; }
+[class*="st-key-mrow-"] { padding: .75rem 1rem; transition: border-color .15s; }
+/* Streamlit pulls Markdown up by 1rem, which clips a card that holds only HTML */
+[class*="st-key-mrow-"] [data-testid="stMarkdownContainer"] { margin-bottom: 0; }
+[class*="st-key-mrow-"]:hover { border-color: var(--ma-accent-line); }
+.ma-mrow .t { font-weight: 650; color: var(--ma-text); font-size: 1rem; line-height: 1.4; }
+.ma-mrow .s { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .7rem;
+  color: var(--ma-muted); font-size: .85rem; margin-top: .2rem; }
+
+/* ---- start page -------------------------------------------------------------------- */
+.st-key-cta { margin: .2rem 0 .6rem 0; }
+.ma-hero.home { padding: 2.1rem 2rem; margin-bottom: 1rem; }
+.ma-hero.home h1 { font-size: 2.1rem; }
+.ma-hero.home p { max-width: 46rem; font-size: 1.02rem; line-height: 1.6; margin-top: .5rem; }
+.ma-flow { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0;
+  background: var(--ma-card); border: 1px solid var(--ma-border); border-radius: 16px;
+  box-shadow: var(--ma-shadow); }
+.ma-flow .step { position: relative; padding: 1.2rem 1.2rem 1.25rem 1.2rem; }
+.ma-flow .step + .step { border-left: 1px solid var(--ma-border); }
+.ma-flow .step + .step::before { content: ""; position: absolute; left: -6px; top: 2.05rem;
+  width: 10px; height: 10px; background: var(--ma-card); transform: rotate(45deg);
+  border-top: 1px solid var(--ma-border); border-right: 1px solid var(--ma-border); }
+.ma-flow .ico { width: 40px; height: 40px; border-radius: 11px; display: grid;
+  place-items: center; color: var(--ma-accent); background: var(--ma-accent-soft); }
+.ma-flow .t { font-family: var(--ma-head); font-weight: 700; margin: .75rem 0 .25rem 0;
+  color: var(--ma-text); }
+.ma-flow .d { color: var(--ma-muted); font-size: .88rem; line-height: 1.55; }
+.ma-example { display: grid; grid-template-columns: 1fr auto 1fr; gap: .9rem;
+  align-items: center; background: var(--ma-card); border: 1px solid var(--ma-border);
+  border-radius: 16px; padding: 1.1rem 1.2rem; box-shadow: var(--ma-shadow); }
+.ma-example .cap { font-size: .8rem; font-weight: 600; color: var(--ma-muted);
+  margin-bottom: .5rem; }
+.ma-example .say { background: #f4f5fa; border-radius: 4px 12px 12px 12px; font-size: .9rem;
+  padding: .5rem .75rem; margin-bottom: .45rem; color: #1e293b; line-height: 1.5; }
+.ma-example .say b { color: var(--ma-accent); font-size: .78rem; display: block; }
+.ma-example .say.other b { color: #0d9488; }
+.ma-example .arrow { color: var(--ma-faint); }
+.ma-example .res { border: 1px solid var(--ma-accent-line); border-radius: 12px;
+  padding: .75rem .85rem; }
+.ma-example .res .t { font-weight: 650; color: var(--ma-text); margin-bottom: .5rem; }
+.ma-check { list-style: none; margin: 0; padding: .3rem 1.1rem; background: var(--ma-card);
+  border: 1px solid var(--ma-border); border-radius: 16px; box-shadow: var(--ma-shadow); }
+.ma-check li { display: flex; gap: .65rem; align-items: flex-start; padding: .65rem 0; margin: 0;
+  font-size: .92rem; line-height: 1.5; color: #1e293b; }
+.ma-check li + li { border-top: 1px solid #f0f2f7; }
+.ma-check .ok { color: #059669; margin-top: .1rem; }
+.ma-check .no { color: #d97706; margin-top: .1rem; }
+.ma-check code { font-size: .82rem; }
+.ma-due { list-style: none; margin: 0; padding: .3rem 1.1rem; background: var(--ma-card);
+  border: 1px solid var(--ma-border); border-radius: 16px; box-shadow: var(--ma-shadow); }
+.ma-due li { padding: .6rem 0; margin: 0; }
+.ma-due li + li { border-top: 1px solid #f0f2f7; }
+.ma-due .t { color: var(--ma-text); font-weight: 600; font-size: .93rem; line-height: 1.4; }
+.ma-due .s { color: var(--ma-muted); font-size: .83rem; margin-top: .1rem; }
+.ma-due .late { color: #be123c; font-weight: 600; }
+
+/* ---- chat ------------------------------------------------------------------------------- */
+[data-testid="stChatMessageAvatarCustom"] { background: var(--ma-accent-soft);
+  color: var(--ma-accent); }
+
+/* ---- template sections --------------------------------------------------------------- */
+.ma-sections { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: .8rem; margin-top: .9rem; }
+.ma-sections .sec { background: var(--ma-card); border: 1px solid var(--ma-border);
+  border-radius: 14px; padding: .9rem 1.1rem; }
+.ma-sections .t { font-family: var(--ma-head); font-weight: 700; font-size: .95rem;
+  color: var(--ma-text); margin-bottom: .4rem; }
+.ma-sections ul { margin: 0; padding-left: 1.05rem; }
+.ma-sections li { color: #1e293b; font-size: .92rem; line-height: 1.55; margin: .25rem 0; }
+
+@media (max-width: 1000px) {
+  .ma-flow { grid-template-columns: 1fr 1fr; }
+  .ma-flow .step + .step { border-left: 0; }
+  .ma-flow .step + .step::before { display: none; }
+}
+@media (max-width: 640px) {
+  .ma-flow, .ma-example { grid-template-columns: 1fr; }
+  .ma-example .arrow { transform: rotate(90deg); justify-self: center; }
+  .ma-line { grid-template-columns: 3.6rem 1fr; }
+  .ma-line .txt { grid-column: 1 / -1; }
+}
+@media (prefers-reduced-motion: reduce) { .ma-rec .dot { animation: none; } }
 </style>
 """
 ).replace("FONTS", _FONTS)
@@ -298,6 +386,7 @@ _ICON_PATHS = {
     "lock": '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
     "sparkles": '<path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/>'
     '<path d="M19 15l.7 1.8 1.8.7-1.8.7L19 20l-.7-1.8-1.8-.7 1.8-.7z"/>',
+    "arrow": '<path d="M4 12h16M14 6l6 6-6 6"/>',
     "quote": '<path d="M7 7h4v4c0 3-1.5 5-4 6M14 7h4v4c0 3-1.5 5-4 6"/>',
     "inbox": '<path d="M3 13h5l2 3h4l2-3h5"/><path d="M5 5h14l2 8v6H3v-6z"/>',
     "cpu": '<rect x="6" y="6" width="12" height="12" rx="2"/><rect x="9.5" y="9.5" width="5" height="5"/>'
@@ -354,23 +443,103 @@ def pill(text: str, kind: str = "", icon_name: str | None = None) -> str:
     return f'<span class="ma-pill {kind}">{ico}{escape(text)}</span>'
 
 
-def status_pill(text: str, ok: bool) -> str:
-    return f'<span class="ma-pill {"ok" if ok else "off"}"><span class="dot"></span>{escape(text)}</span>'
-
-
 def avatar(name: str) -> str:
     color = _AVATAR_COLORS[sum(map(ord, name)) % len(_AVATAR_COLORS)]
     initial = escape(name.strip()[:1].upper() or "?")
     return f'<span class="ma-avatar" style="background:{color}">{initial}</span>'
 
 
-def hero(title: str, tagline: str, chips: list[str] | None = None) -> str:
-    """Page banner. ``chips`` are pre-built pill HTML strings."""
+def hero(title: str, tagline: str) -> str:
+    """Banner of the start page."""
     return (
-        f'<div class="ma-hero"><div class="ma-hero-row">{logo(56)}'
-        f'<div class="grow"><h1>{escape(title)}</h1><p>{escape(tagline)}</p></div>'
-        f'<div class="chips">{"".join(chips or [])}</div></div></div>'
+        f'<div class="ma-hero home"><div class="ma-hero-row">{logo(72)}'
+        f'<div class="grow"><h1>{escape(title)}</h1><p>{escape(tagline)}</p></div></div></div>'
     )
+
+
+def page_header(title: str, subtitle: str) -> str:
+    return f'<div class="ma-page-head"><h1>{escape(title)}</h1><p>{escape(subtitle)}</p></div>'
+
+
+def tag_list(tags: list[str]) -> str:
+    if not tags:
+        return ""
+    chips = "".join(f'<span class="ma-tag">#{escape(x)}</span>' for x in tags)
+    return f'<span class="ma-tags">{chips}</span>'
+
+
+def meeting_row(title: str, subtitle: str, tags: list[str], state: str = "") -> str:
+    """One line of the archive; ``state`` flags a meeting that still needs work."""
+    flag = pill(state, "warn") if state else ""
+    return (
+        f'<div class="ma-mrow"><div class="t">{escape(title)}</div>'
+        f'<div class="s"><span>{escape(subtitle)}</span>{tag_list(tags)}{flag}</div></div>'
+    )
+
+
+def _with_code(text: str) -> str:
+    """Escaped text with `backticks` shown as code."""
+    return re.sub(r"`([^`]+)`", r"<code>\1</code>", escape(text))
+
+
+def flow(items: list[tuple[str, str, str]]) -> str:
+    """ "How it works": (icon, title, text) in order."""
+    cells = "".join(
+        f'<div class="step"><div class="ico">{icon(ico, 20)}</div>'
+        f'<div class="t">{escape(title)}</div><div class="d">{escape(text)}</div></div>'
+        for ico, title, text in items
+    )
+    return f'<div class="ma-flow">{cells}</div>'
+
+
+def example(
+    said: str, lines: list[tuple[str, str]], got: str, task: str, owner: str, due: str
+) -> str:
+    """Two spoken lines next to the task extracted from them."""
+    talk = "".join(
+        f'<div class="say{" other" if i % 2 else ""}"><b>{escape(who)}</b>{escape(text)}</div>'
+        for i, (who, text) in enumerate(lines)
+    )
+    person = f'<span class="ma-pill accent">{avatar(owner)}{escape(owner)}</span>'
+    return (
+        f'<div class="ma-example"><div><div class="cap">{escape(said)}</div>{talk}</div>'
+        f'<div class="arrow">{icon("arrow", 22)}</div>'
+        f'<div><div class="cap">{escape(got)}</div><div class="res">'
+        f'<div class="t">{escape(task)}</div>'
+        f'<span class="ma-tags">{person}{pill(due, "accent", "calendar")}</span>'
+        "</div></div></div>"
+    )
+
+
+def checklist(rows: list[tuple[bool, str]]) -> str:
+    items = "".join(
+        f'<li><span class="{"ok" if ok else "no"}">'
+        f"{icon('check-circle' if ok else 'alert', 18)}</span><span>{_with_code(text)}</span></li>"
+        for ok, text in rows
+    )
+    return f'<ul class="ma-check">{items}</ul>'
+
+
+def due_list(rows: list[tuple[str, str, str, str, bool]]) -> str:
+    """Upcoming tasks: (task, person, day, time left, overdue)."""
+    items = []
+    for task, person, day, left, late in rows:
+        who = f"{escape(person)} · " if person else ""
+        cls = ' class="late"' if late else ""
+        items.append(
+            f'<li><div class="t">{escape(task)}</div><div class="s">{who}{escape(day)} · '
+            f"<span{cls}>{escape(left)}</span></div></li>"
+        )
+    return f'<ul class="ma-due">{"".join(items)}</ul>'
+
+
+def sections(groups: list[tuple[str, list[str]]]) -> str:
+    """Notes grouped under the headings of the meeting template."""
+    cells = []
+    for title, notes in groups:
+        items = "".join(f"<li>{escape(x)}</li>" for x in notes)
+        cells.append(f'<div class="sec"><div class="t">{escape(title)}</div><ul>{items}</ul></div>')
+    return f'<div class="ma-sections">{"".join(cells)}</div>'
 
 
 def sidebar_brand(title: str, subtitle: str) -> str:
@@ -396,10 +565,11 @@ def privacy_note(text: str) -> str:
     return f'<div class="ma-privacy">{icon("lock", 15)}<span>{escape(text)}</span></div>'
 
 
-def meeting_header(title: str, subtitle: str) -> str:
+def meeting_header(title: str, subtitle: str, tags: list[str]) -> str:
     return (
         f'<div class="ma-meeting-head"><div class="icon">{icon("file-audio", 22)}</div>'
-        f'<div><h2>{escape(title)}</h2><div class="ma-sub">{escape(subtitle)}</div></div></div>'
+        f'<div><h2>{escape(title)}</h2><div class="ma-sub">{escape(subtitle)}</div>'
+        f"{tag_list(tags)}</div></div>"
     )
 
 
@@ -482,7 +652,9 @@ def action_card(i: int, a: ActionItem, lang: str) -> str:
     )
     meta = [
         owner,
-        pill(a.due, "accent", "calendar") if a.due else pill(unknown, "muted", "calendar"),
+        pill(due_text(a, lang), "accent", "calendar")
+        if a.due or a.due_date
+        else pill(unknown, "muted", "calendar"),
         pill(short_ts(a.timestamp), "mono", "clock"),
     ]
     meta += [pill(w, "warn", "alert") for w in [*a.changes, *a.warnings]]

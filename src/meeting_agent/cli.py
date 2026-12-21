@@ -71,6 +71,20 @@ def _require_file(path: Path) -> None:
         raise typer.Exit(2)
 
 
+TEMPLATE_OPTION = typer.Option(None, help="Meeting type: general | sprint | client | legal")
+TERMS_OPTION = typer.Option(None, help="Names and special terms, comma separated")
+
+
+def _with_template(settings: Settings, template: str | None, terms: str | None) -> Settings:
+    from meeting_agent.templates import TEMPLATES, apply_template
+
+    if template and template not in TEMPLATES:
+        raise typer.BadParameter(f"{template!r}; expected one of: {', '.join(TEMPLATES)}")
+    if not (template or terms):
+        return settings
+    return apply_template(settings, template or settings.analysis.template, terms)
+
+
 def _apply_whisper_overrides(
     settings: Settings,
     model: str | None,
@@ -108,6 +122,8 @@ def transcribe(
     device: str | None = typer.Option(None, help="auto | cuda | cpu"),
     compute_type: str | None = typer.Option(None, help="e.g. int8_float16, int8, float16"),
     speaker: str | None = typer.Option(None, help="Speaker label for all segments"),
+    template: str | None = TEMPLATE_OPTION,
+    terms: str | None = TERMS_OPTION,
     force: bool = typer.Option(False, help="Ignore cache and re-transcribe"),
 ) -> None:
     """Transcribe an audio file (or a recorded session directory) with faster-whisper."""
@@ -117,6 +133,7 @@ def transcribe(
 
     settings = _settings(ctx)
     _apply_whisper_overrides(settings, model, language, device, compute_type)
+    settings = _with_template(settings, template, terms)
     timings = Timings()
     if _is_session(audio):
         transcript = _transcribe_session(settings, audio, timings)
@@ -258,6 +275,7 @@ def analyze(
     transcript_file: Path = typer.Argument(..., help="transcript.json or .txt"),
     out: Path | None = typer.Option(None, help="Output directory"),
     model: str | None = typer.Option(None, help="Ollama model"),
+    template: str | None = TEMPLATE_OPTION,
     force: bool = typer.Option(False, help="Ignore cache"),
 ) -> None:
     """Extract summary, decisions and action items with the local LLM."""
@@ -265,6 +283,7 @@ def analyze(
     settings = _settings(ctx)
     if model:
         settings.llm.model = model
+    settings = _with_template(settings, template, None)
     transcript, out_dir = _load_transcript(transcript_file, settings)
     timings = Timings()
     _run_analysis(settings, transcript, out or out_dir, force, timings)
@@ -279,6 +298,8 @@ def process(
     whisper_model: str | None = typer.Option(None, "--whisper-model", help="Whisper size"),
     model: str | None = typer.Option(None, help="Ollama model"),
     language: str | None = typer.Option(None, help="Language code or 'auto'"),
+    template: str | None = TEMPLATE_OPTION,
+    terms: str | None = TERMS_OPTION,
     force: bool = typer.Option(False, help="Ignore all caches"),
 ) -> None:
     """Transcribe, release Whisper, then analyze: the full offline pipeline.
@@ -293,6 +314,7 @@ def process(
     _apply_whisper_overrides(settings, whisper_model, language, None, None)
     if model:
         settings.llm.model = model
+    settings = _with_template(settings, template, terms)
     timings = Timings()
 
     # 4 GB VRAM: never keep Whisper and the LLM on the GPU together.
@@ -348,6 +370,8 @@ def record(
     live: bool = typer.Option(True, help="Transcribe finished segments while recording"),
     analyze: bool = typer.Option(True, help="Summarize with the local LLM after stopping"),
     whisper_model: str | None = typer.Option(None, "--whisper-model", help="Whisper size"),
+    template: str | None = TEMPLATE_OPTION,
+    terms: str | None = TERMS_OPTION,
 ) -> None:
     """Record microphone + system audio; transcribe live; summarize after stopping."""
     import time
@@ -367,6 +391,7 @@ def record(
     if loopback:
         settings.audio.loopback_device = loopback
     _apply_whisper_overrides(settings, whisper_model, None, None, None)
+    settings = _with_template(settings, template, terms)
     timings = Timings()
     if live:  # 4 GB VRAM: Whisper will sit on the GPU, so the LLM must not.
         llm = OllamaClient(settings.llm)

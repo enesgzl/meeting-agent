@@ -138,6 +138,48 @@ SUMMARY_USER: dict[str, str] = {
     "en": "Notes:\n{notes}\n\nDescribe this meeting in one paragraph.",
 }
 
+TITLE_SYSTEM: dict[str, str] = {
+    "tr": (
+        "Sana bir toplantının özeti ve notları verilecek. JSON olarak şunları ver:\n"
+        "title: toplantının ana konusunu anlatan 3-7 kelimelik kısa bir başlık. Notlarda geçen "
+        "somut konuyu yaz; 'Toplantı Özeti' gibi genel bir başlık yazma.\n"
+        "tags: notlarda geçen konulardan 2-3 etiket. Her etiket tek kelime, küçük harf, "
+        "yalın halde (ör. bütçe). Kişi adı veya tarih yazma."
+    ),
+    "en": (
+        "You get the summary and notes of a meeting. Return JSON:\n"
+        "title: a short title of 3-7 words naming the main subject. Be concrete; not a generic "
+        "title such as 'Meeting Summary'.\n"
+        "tags: 2-3 tags for topics that occur in the notes. One lowercase word each "
+        "(e.g. budget). No person names or dates."
+    ),
+}
+
+# The model only sorts existing notes, so a heading can never contain an invented sentence.
+SECTIONS_SYSTEM: dict[str, str] = {
+    "tr": (
+        "Sana bir toplantıdan numaralı notlar verilecek. Her notu en uygun başlığa ata. "
+        "Hiçbiri uymuyorsa 'other' seç. Başlıklar:\n{sections}"
+    ),
+    "en": (
+        "You get numbered notes from a meeting. Assign each note to the best heading. "
+        "Choose 'other' if none fits. Headings:\n{sections}"
+    ),
+}
+
+CHAT_SYSTEM: dict[str, str] = {
+    "tr": (
+        "Bir toplantının kayıtlarına göre soruları yanıtlıyorsun. YALNIZCA aşağıdaki kayıtları "
+        "kullan. Kısa ve net Türkçe yanıt ver; yararlıysa zamanı [dakika:saniye] olarak belirt. "
+        "Yanıt kayıtlarda yoksa 'Bu toplantıda geçmiyor.' de, tahmin etme.\n\n{context}"
+    ),
+    "en": (
+        "You answer questions about one meeting. Use ONLY the records below. Be brief; mention "
+        "the time as [minutes:seconds] when useful. If the answer is not in the records say "
+        "'This was not mentioned in the meeting.' Do not guess.\n\n{context}"
+    ),
+}
+
 DECISION_NOTE: dict[str, str] = {"tr": "Karar: {text}", "en": "Decision: {text}"}
 TASK_NOTE: dict[str, str] = {"tr": "Görev: {text}", "en": "Task: {text}"}
 

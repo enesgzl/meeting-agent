@@ -17,6 +17,28 @@ telemetri ve hesap gerektirmez. Ağ trafiği yalnızca `localhost`'taki Ollama'y
   filtresi, int8 hesaplama, akışlı LLM çıktısı, her aşama için ilerleme ve oturum
   önbelleği kullanılır.
 
+## Arayüz
+
+`meeting-agent ui` beş sayfa açar:
+
+| Sayfa | Ne yapar |
+|---|---|
+| **Başlangıç** | Uygulamanın nasıl çalıştığını anlatır, eksik kurulumu gösterir, son toplantıları ve yaklaşan görevleri listeler. |
+| **Kayıt** | Mikrofonu ve sistem sesini kaydeder, konuşmayı canlı olarak yazıya döker. |
+| **Dosya yükle** | Hazır ses veya video dosyasını işler. Uzun dosyalar 5 dakikalık bloklarla okunur. |
+| **Toplantılar** | Arama ve etiket süzgeci. Toplantı içinde özet, görevler, kararlar, transkript ve soru sorma; başlık/etiket düzenleme, silme, `.md` / `.json` / `.txt` / `.ics` indirme. |
+| **Görevlerim** | Bütün toplantıların görevleri tek tabloda. Durum, kişi ve tarih tabloda değiştirilir. |
+
+- **Toplantı türü** (genel, yazılım sprint, müşteri görüşmesi, hukuk/danışmanlık) özetin
+  başlıklarını ve Whisper'a verilen terim listesini değiştirir. Katılımcı adlarını da
+  yazarsanız adların doğru yazılma olasılığı artar.
+- **Başlık ve etiketleri** LLM üretir. Konuşmada geçmeyen kelimeler kırpılır.
+- **Görev tarihleri** ("cuma", "28 Aralık") toplantı gününe göre kodla hesaplanır, LLM'e
+  bırakılmaz. Belirsiz ifadeler boş kalır.
+- **Düzenlemeleriniz kalıcıdır:** `meetings.db` (SQLite) içinde tutulur ve toplantıyı
+  yeniden analiz etmek onları silmez.
+- **Takvim:** `.ics` dosyası Outlook, Google Takvim ve Apple Takvim'e içe aktarılır.
+
 ## Mimari
 
 ```mermaid
@@ -96,6 +118,7 @@ meeting-agent record --duration 600 --mic "USB"
 meeting-agent transcribe toplanti.m4a       # yalnızca yazıya dökme
 meeting-agent analyze <oturum>\transcript.json
 meeting-agent process toplanti.m4a          # yazıya dök → Whisper'ı kapat → analiz et
+meeting-agent process toplanti.m4a --template sprint --terms "Kaan, Elif, Kubernetes"
 meeting-agent recover <oturum-klasörü>      # çökme sonrası yarım parçaları onarır
 meeting-agent benchmark ornek.wav --models tiny,base,small,medium --reference ornek.txt
 meeting-agent eval eval\examples -v         # görev kesinlik/duyarlılık (+WER)
@@ -136,8 +159,9 @@ program açılmaz.
   kayıttan önce bir onay kutusu ister.
 - **Sistem sesi kaydı, bilgisayardan çıkan tüm sesi kapsar:** bildirimler, müzik, diğer
   uygulamalar. Kayıt sırasında ilgisiz ses çalmayın.
-- Tüm veriler (ses, transkript, özet, log) yerelde, `data_dir` altında tutulur. Silmek
-  için oturum klasörünü silmeniz yeterlidir. Saklama süresini siz belirlersiniz.
+- Tüm veriler (ses, transkript, özet, log) yerelde, `data_dir` altında tutulur. Bir
+  toplantıyı arayüzden silmek sesini, transkriptini, özetini ve görevlerini siler. Saklama
+  süresini siz belirlersiniz.
 - Ağa yalnızca şunlar çıkar: `localhost`'taki Ollama ve ilk kullanımda Whisper modelinin
   indirilmesi. Streamlit kullanım istatistikleri kapalıdır ve arayüz yalnızca
   `127.0.0.1`'i dinler.
@@ -181,6 +205,10 @@ Kendi kayıtlarınızla değerlendirme yapmak için: [eval/README.md](eval/READM
   Kanıt doğrulama bunların çoğunu eler, ama bazı gerçek görevler de kaçabilir.
   Ekran kartınız izin veriyorsa `qwen2.5:7b` deneyin. Sayı içeren maddeler
   transkriptte yoksa ⚠️ ile işaretlenir.
+- **Terim listesi sınırlı yardımcı olur:** geliştirme sırasında denenen kayıtlarda şablon
+  terimleri transkripti ölçülebilir biçimde iyileştirmedi, katılımcı adları ise iyileştirdi.
+  Cümle kaçıyorsa daha büyük bir Whisper modeli (`medium`) daha etkilidir.
+- **Görev durumu elle değişir:** LLM bir görevin bitip bitmediğini tahmin etmez.
 - **Özet doğrulanmaz:** kararlar ve görevler kanıtla doğrulanır, serbest metin özet
   doğrulanmaz.
 - **Eko filtresi sezgiseldir:** hoparlör kullanıldığında mikrofon karşı tarafı da duyar.
@@ -229,6 +257,26 @@ No cloud APIs, no telemetry, no accounts. The only network traffic goes to Ollam
 
 See the Mermaid diagram above and [docs/architecture.md](docs/architecture.md).
 
+### The UI
+
+`meeting-agent ui` has five pages:
+
+- **Home** explains how the app works, shows what is missing from the setup, and lists
+  recent meetings and upcoming tasks.
+- **Record** captures both channels and transcribes them live.
+- **Upload** processes an audio or video file. Long files are read in 5-minute blocks.
+- **Meetings** has search and a tag filter. A meeting shows its summary, tasks, decisions
+  and transcript, answers questions about itself, and exports `.md`, `.json`, `.txt` and `.ics`.
+- **My tasks** is one editable table with the tasks of every meeting.
+
+Things to know:
+
+- The **meeting type** (general, sprint, client call, legal) sets the headings of the
+  summary and the terms given to Whisper. Adding participant names helps to spell them.
+- The LLM writes the **title and tags**. Words nobody said are cut.
+- **Due dates** are computed in code from the meeting day. Unclear phrases stay empty.
+- **Your edits** are kept in `meetings.db` (SQLite) and survive a re-analysis.
+
 ### Install (Windows 10/11)
 
 Requirements:
@@ -258,6 +306,7 @@ The commands are listed in the Turkish section above.
 
 - `record` captures audio and transcribes it live, then summarizes after stopping (Ctrl+C).
 - `process` runs file → transcript → analysis.
+- `--template general|sprint|client|legal` and `--terms "names, products"` tune a meeting.
 - `ui` starts Streamlit on `127.0.0.1`.
 - `benchmark` measures load time, RTF, peak VRAM and WER.
 - `eval` reports action-item precision/recall against hand-written ground truth.
@@ -275,7 +324,8 @@ with per-stage timings are written to `logs\meeting_agent.jsonl`.
   their explicit consent. This tool is not legal advice.
 - A clear "recording started" notice is shown. The UI asks for a consent checkbox first.
 - System-audio capture records **everything** the computer plays.
-- All data stays local under `data_dir`. Delete a session folder to erase it.
+- All data stays local under `data_dir`. Deleting a meeting in the UI
+  erases its audio, transcript, summary and tasks.
 - Network access is limited to:
   - Ollama on `localhost`;
   - the one-time Whisper model download.
@@ -303,6 +353,10 @@ recordings.
 
   Grounding rejects most of these, but some real items get dropped too. Use a 7B
   model if your GPU allows.
+- **Term lists help little.** In the recordings tried during development, template terms
+  did not measurably improve the transcript; participant names did. If sentences are
+  missing, a larger Whisper model (`medium`) helps more.
+- **Task status is set by hand.** The LLM does not guess whether a task is finished.
 - **The summary itself is not grounded.** Decisions and action items are.
 - **The echo filter (speaker bleed into the mic) is heuristic.** Headphones work best.
 - **Windows only for recording**, since it relies on WASAPI loopback. Transcription and

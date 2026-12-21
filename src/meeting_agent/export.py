@@ -8,7 +8,7 @@ from pathlib import Path
 
 from meeting_agent.cache import atomic_write_text
 from meeting_agent.i18n import t
-from meeting_agent.schemas import MeetingAnalysis, format_ts
+from meeting_agent.schemas import ActionItem, MeetingAnalysis, format_ts
 
 DASH = "—"
 _MONTHS = {
@@ -61,6 +61,20 @@ def duration_text(seconds: float | None, lang: str) -> str | None:
     return t("md.minutes", lang=lang, m=minutes, s=secs)
 
 
+def format_day(day: str, lang: str) -> str:
+    """ISO day → "28 Aralık"."""
+    d = datetime.fromisoformat(day)
+    return f"{d.day} {_MONTHS.get(lang, _MONTHS['en']).split()[d.month - 1]}"
+
+
+def due_text(a: ActionItem, lang: str) -> str:
+    """The deadline as spoken plus the day it resolves to: "cuma (18 Aralık)"."""
+    if not a.due_date:
+        return a.due or DASH
+    day = format_day(a.due_date, lang)
+    return f"{a.due} ({day})" if a.due and a.due != a.due_date else day
+
+
 def _cell(text: str) -> str:
     return " ".join(text.replace("|", "\\|").split())
 
@@ -78,9 +92,14 @@ def to_markdown(
         facts.append(f"⏱️ {dur}")
     facts.append(f"✅ {t('md.n_decisions', lang=lang, n=len(analysis.decisions))}")
     facts.append(f"📌 {t('md.n_actions', lang=lang, n=len(analysis.action_items))}")
+    if analysis.tags:
+        facts.append(" ".join(f"#{x}" for x in analysis.tags))
     out += [" · ".join(facts), ""]
 
     out += [f"## {t('md.summary', lang=lang)}", "", analysis.summary or DASH, ""]
+
+    for sec in analysis.sections:
+        out += [f"### {sec.title}", "", *(f"- {x}" for x in sec.items), ""]
 
     out += [f"## {t('md.decisions', lang=lang)}", ""]
     if not analysis.decisions:
@@ -107,16 +126,19 @@ def to_markdown(
         out.append("|:-:|---|---|---|:-:|")
         for i, a in enumerate(analysis.action_items, 1):
             task = _cell(a.task)
+            if a.status == "done":
+                task = f"~~{task}~~ ✅"
             notes = [*a.changes, *a.warnings]
             if notes:
                 task += " ⚠️ _" + _cell("; ".join(notes)) + "_"
             out.append(
-                f"| {i} | {task} | {_cell(a.owner or DASH)} | {_cell(a.due or DASH)} | "
+                f"| {i} | {task} | {_cell(a.owner or DASH)} | {_cell(due_text(a, lang))} | "
                 f"{short_ts(a.timestamp)} |"
             )
         out += ["", f"**{t('md.evidence', lang=lang)}**", ""]
         for i, a in enumerate(analysis.action_items, 1):
-            out.append(f"{i}. `{short_ts(a.timestamp)}` “{a.evidence_quote}”")
+            if a.evidence_quote:  # tasks added by hand have none
+                out.append(f"{i}. `{short_ts(a.timestamp)}` “{a.evidence_quote}”")
         out.append("")
 
     footer = t(
@@ -142,7 +164,7 @@ def write_exports(
     js = out_dir / f"{stem}.json"
     lang = analysis.language
     if out_dir.is_dir():
-        title = title or session_title(out_dir, lang)
+        title = title or analysis.title or session_title(out_dir, lang)
         date = date or format_date(session_started(out_dir), lang)
     atomic_write_text(md, to_markdown(analysis, title=title, date=date))
     atomic_write_text(js, analysis.model_dump_json(indent=2))

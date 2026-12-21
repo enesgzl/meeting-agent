@@ -8,6 +8,7 @@ gatherUsageStats = false
 address = "127.0.0.1"
 headless = true
 enableStaticServing = true
+maxUploadSize = 2048
 
 [client]
 toolbarMode = "minimal"

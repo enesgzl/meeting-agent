@@ -11,20 +11,24 @@ from meeting_agent.analyze.extract import analyze_window
 from meeting_agent.analyze.llm import LLMClient, TokenFn
 from meeting_agent.analyze.prompts import PROMPT_VERSION
 from meeting_agent.analyze.reduce import (
+    assign_sections,
     dedupe_actions,
     dedupe_decisions,
     drop_decision_copies,
     resolve_superseded,
     write_summary,
+    write_title,
 )
 from meeting_agent.cache import cache_key, load_model, save_model
 from meeting_agent.config import Settings
 from meeting_agent.logging_utils import Timings, get_logger
 from meeting_agent.schemas import MeetingAnalysis, RejectedItem, Transcript, WindowAnalysis
+from meeting_agent.templates import get_template
 
 log = get_logger("analyze")
 
 ANALYSIS_JSON = "analysis.json"
+ANALYSIS_FORMAT = 2  # 2: title, tags, template sections
 
 
 @dataclass
@@ -34,7 +38,7 @@ class AnalysisEvents:
     on_windows: Callable[[int], None] | None = None  # total windows
     on_window_done: Callable[[WindowAnalysis, bool], None] | None = None  # (result, cached)
     on_window_token: TokenFn | None = None
-    on_stage: Callable[[str], None] | None = None  # "supersede" | "summary"
+    on_stage: Callable[[str], None] | None = None  # "supersede" | "summary" | "title"
     on_summary_token: TokenFn | None = None
 
 
@@ -71,6 +75,7 @@ def analyze_transcript(
     timings = timings or Timings()
     lang = settings.ui_language
     a = settings.analysis
+    template = get_template(a.template)
     windows = make_windows(
         transcript,
         a.window_minutes,
@@ -78,7 +83,9 @@ def analyze_transcript(
         max_chars=max_window_chars(settings.llm.num_ctx, settings.llm.num_predict),
     )
     keys = [window_cache_key(w, settings, lang) for w in windows]
-    final_key = cache_key("analysis", keys, _llm_fingerprint(settings, lang))
+    final_key = cache_key(
+        "analysis", ANALYSIS_FORMAT, template.key, keys, _llm_fingerprint(settings, lang)
+    )
     final_path = out_dir / ANALYSIS_JSON
     if not force and (cached := load_model(final_path, MeetingAnalysis, final_key)):
         log.info("analysis cache hit: %s", final_path)
@@ -120,7 +127,21 @@ def analyze_transcript(
             ev.on_stage("summary")
         summary = write_summary(results, decisions, actions, client, lang, ev.on_summary_token)
 
+    with timings.stage("title"):
+        if ev.on_stage:
+            ev.on_stage("title")
+        notes = [b for r in results for b in r.summary]
+        points = notes + [d.text for d in decisions if d.superseded_by is None]
+        sections = assign_sections(points, template.sections.get(lang, {}), client, lang)
+        title, tags = write_title(
+            summary, notes, " ".join(x.text for x in transcript.segments), client, lang
+        )
+
     analysis = MeetingAnalysis(
+        title=title,
+        tags=tags,
+        template=template.key,
+        sections=sections,
         summary=summary,
         window_summaries=[r.summary for r in results],
         decisions=decisions,
