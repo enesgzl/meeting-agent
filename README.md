@@ -19,15 +19,21 @@ telemetri ve hesap gerektirmez. Ağ trafiği yalnızca `localhost`'taki Ollama'y
 
 ## Arayüz
 
-`meeting-agent ui` beş sayfa açar:
+`meeting-agent ui` tarayıcıda yerel bir React uygulaması açar. Node.js gerekmez: derlenmiş
+arayüz paketle gelir.
 
 | Sayfa | Ne yapar |
 |---|---|
 | **Başlangıç** | Uygulamanın nasıl çalıştığını anlatır, eksik kurulumu gösterir, son toplantıları ve yaklaşan görevleri listeler. |
-| **Kayıt** | Mikrofonu ve sistem sesini kaydeder, konuşmayı canlı olarak yazıya döker. |
+| **Kayıt** | Mikrofonu ve sistem sesini kaydeder, konuşmayı canlı olarak yazıya döker. Mikrofon seçilir, ses düzeyi canlı görünür, ses gelmiyorsa veya kısıksa uyarı çıkar. |
 | **Dosya yükle** | Hazır ses veya video dosyasını işler. Uzun dosyalar 5 dakikalık bloklarla okunur. |
-| **Toplantılar** | Arama ve etiket süzgeci. Toplantı içinde özet, görevler, kararlar, transkript ve soru sorma; başlık/etiket düzenleme, silme, `.md` / `.json` / `.txt` / `.ics` indirme. |
-| **Görevlerim** | Bütün toplantıların görevleri tek tabloda. Durum, kişi ve tarih tabloda değiştirilir. |
+| **Toplantılar** | Arama ve etiket süzgeci. Toplantı içinde ses oynatıcı, özet, görevler, kararlar, transkript ve soru sorma; başlık/etiket düzenleme, silme, `.md` / `.json` / `.txt` / `.ics` indirme. |
+| **Görevler** | Bütün toplantıların görevleri üç sütunlu panoda. Kart sürüklenir; kişi ve tarih kartın üstünde değiştirilir. |
+| **Ayarlar** | Dil, Whisper modeli, özet modeli ve verilerin yeri. |
+
+- **İki ses, tek zaman çizgisi:** mikrofon çizginin üstünde, karşı taraf altında görünür. Karar
+  ve görevler söylendikleri ana iğnelenir. İğneye veya transkript satırına tıklayınca ses oradan çalar.
+- **Kayıt ve işler sunucuda yürür:** sekmeyi kapatmak veya yenilemek onları durdurmaz.
 
 - **Toplantı türü** (genel, yazılım sprint, müşteri görüşmesi, hukuk/danışmanlık) özetin
   başlıklarını ve Whisper'a verilen terim listesini değiştirir. Katılımcı adlarını da
@@ -105,7 +111,7 @@ Ekstralar:
 | `transcribe` | faster-whisper |
 | `cuda` | nvidia-cublas-cu12, nvidia-cudnn-cu12, nvidia-ml-py |
 | `audio` | PyAudioWPatch (WASAPI loopback), soxr |
-| `ui` | Streamlit |
+| `ui` | FastAPI, uvicorn |
 | `eval` | jiwer (WER) |
 | `dev` | pytest, ruff |
 
@@ -163,10 +169,10 @@ program açılmaz.
   toplantıyı arayüzden silmek sesini, transkriptini, özetini ve görevlerini siler. Saklama
   süresini siz belirlersiniz.
 - Ağa yalnızca şunlar çıkar: `localhost`'taki Ollama ve ilk kullanımda Whisper modelinin
-  indirilmesi. Streamlit kullanım istatistikleri kapalıdır ve arayüz yalnızca
-  `127.0.0.1`'i dinler.
-- Arayüz yazı tipleri (Inter, Plus Jakarta Sans, JetBrains Mono; SIL OFL 1.1) projeyle
-  birlikte gelir (`ui/static/fonts`). Arayüz internetten hiçbir dosya çekmez.
+  indirilmesi. Arayüz yalnızca `127.0.0.1`'i dinler ve başka web sitelerinden gelen
+  istekleri reddeder.
+- Arayüz yazı tipleri (Bricolage Grotesque, Hanken Grotesk; SIL OFL 1.1) projeyle
+  birlikte gelir (lisanslar: `src/meeting_agent/web/licenses`). Arayüz internetten hiçbir dosya çekmez.
 
 ## Ölçümler
 
@@ -194,6 +200,8 @@ Kendi kayıtlarınızla değerlendirme yapmak için: [eval/README.md](eval/READM
 
 ## Sınırlamalar
 
+- **Mikrofon sesi sonucu belirler:** uzak, yankılı veya gürültülü seste kelimeler yanlış
+  yazılır. Mikrofona yakın konuşun, kulaklık kullanın.
 - **Konuşmacı ayrımı yok:** yalnızca iki etiket vardır. Mikrofon "Ben", sistem sesi
   "Diğerleri" olarak işaretlenir. Karşı taraftaki kişiler ayrılmaz.
 - **Küçük LLM kalitesi:** 4 GB VRAM'e sığan qwen2.5:3b ile şu hatalar gözlendi:
@@ -224,8 +232,17 @@ Kendi kayıtlarınızla değerlendirme yapmak için: [eval/README.md](eval/READM
 ```powershell
 pip install -e ".[dev,eval,audio,ui]"
 ruff check . ; ruff format --check .
-pytest -m "not gpu and not ollama"     # GPU ve Ollama gerektirmeyen testler (CI)
-pytest                                 # hepsi (yerel GPU + çalışan Ollama gerekir)
+pytest                                 # GPU, Ollama ve ses aygıtı gerektirmez
+```
+
+Arayüzü değiştirmek için Node.js 24 kullanın:
+
+```powershell
+cd frontend
+npm ci
+npm run dev                            # http://127.0.0.1:5173, `meeting-agent ui` de açık olmalı
+npm run typecheck ; npm test
+npm run build                          # src/meeting_agent/web klasörünü yeniler, commit'leyin
 ```
 
 Lisans: [MIT](LICENSE).
@@ -260,18 +277,26 @@ See the Mermaid diagram above and [docs/architecture.md](docs/architecture.md).
 
 ### The UI
 
-`meeting-agent ui` has five pages:
+`meeting-agent ui` opens a local React app in the browser. Node.js is not needed: the built UI
+ships with the package.
 
 - **Home** explains how the app works, shows what is missing from the setup, and lists
   recent meetings and upcoming tasks.
-- **Record** captures both channels and transcribes them live.
+- **Record** captures both channels and transcribes them live. You pick the microphone, see its
+  level, and are warned when it is silent or too quiet.
 - **Upload** processes an audio or video file. Long files are read in 5-minute blocks.
-- **Meetings** has search and a tag filter. A meeting shows its summary, tasks, decisions
+- **Meetings** has search and a tag filter. A meeting has a player and shows its summary, tasks, decisions
   and transcript, answers questions about itself, and exports `.md`, `.json`, `.txt` and `.ics`.
-- **My tasks** is one editable table with the tasks of every meeting.
+- **Tasks** is a three-column board with the tasks of every meeting. Drag a card, or edit the
+  person and date on it.
+- **Settings** has the language, both models and the data location.
 
 Things to know:
 
+- **Two voices, one timeline:** your microphone is above the line and the others are below it.
+  Decisions and tasks are pinned to the moment they were said. Click a pin or a transcript
+  line to play from there.
+- **The server runs recordings and jobs.** Closing or reloading the tab does not stop them.
 - The **meeting type** (general, sprint, client call, legal) sets the headings of the
   summary and the terms given to Whisper. Adding participant names helps to spell them.
 - The LLM writes the **title and tags**. Words nobody said are cut.
@@ -308,7 +333,7 @@ The commands are listed in the Turkish section above.
 - `record` captures audio and transcribes it live, then summarizes after stopping (Ctrl+C).
 - `process` runs file → transcript → analysis.
 - `--template general|sprint|client|legal` and `--terms "names, products"` tune a meeting.
-- `ui` starts Streamlit on `127.0.0.1`.
+- `ui` serves the app on `127.0.0.1` and opens the browser.
 - `benchmark` measures load time, RTF, peak VRAM and WER.
 - `eval` reports action-item precision/recall against hand-written ground truth.
 
@@ -331,9 +356,9 @@ with per-stage timings are written to `logs\meeting_agent.jsonl`.
   - Ollama on `localhost`;
   - the one-time Whisper model download.
 
-  Streamlit usage statistics are disabled.
-- The UI fonts (Inter, Plus Jakarta Sans, JetBrains Mono; SIL OFL 1.1) are bundled in
-  `ui/static/fonts`. The UI loads nothing from the internet.
+  The UI listens on `127.0.0.1` only and refuses requests coming from other websites.
+- The UI fonts (Bricolage Grotesque, Hanken Grotesk; SIL OFL 1.1) are bundled, with their
+  licences in `src/meeting_agent/web/licenses`. The UI loads nothing from the internet.
 
 ### Measurements
 
@@ -344,6 +369,8 @@ recordings.
 
 ### Limitations
 
+- **The microphone decides the result.** Distant, echoing or noisy speech gives wrong words.
+  Speak close to the microphone and use headphones.
 - **No speaker diarization:** the mic is labelled "Ben" (me) and system audio
   "Diğerleri" (others).
 - **qwen2.5:3b quality.** Observed failures:
@@ -363,5 +390,10 @@ recordings.
 - **The echo filter (speaker bleed into the mic) is heuristic.** Headphones work best.
 - **Windows only for recording**, since it relies on WASAPI loopback. Transcription and
   analysis are cross-platform.
+
+### Development
+
+The commands are in the Turkish section (Geliştirme). The UI source is in `frontend/` and needs
+Node.js 24. `npm run build` refreshes `src/meeting_agent/web`, which is committed.
 
 License: [MIT](LICENSE).

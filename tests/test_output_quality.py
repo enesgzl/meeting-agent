@@ -171,12 +171,13 @@ def test_markdown_shows_meta_and_dashes():
 
 
 def test_rejected_rows_are_translated_and_deduplicated():
-    from meeting_agent.ui.components import rejected_rows
+    pytest.importorskip("fastapi")
+    from meeting_agent.api.views import rejected_rows
 
     item = RejectedItem(
         kind="owner", reason="line marker instead of a name", data={"owner": "L27", "task": "X"}
     )
     rows = rejected_rows([item, item], "tr")
     assert rows == [
-        {"Tür": "Sorumlu", "İçerik": "L27 (X)", "Sebep": "İsim yerine satır numarası yazılmış"}
+        {"kind": "Sorumlu", "content": "L27 (X)", "reason": "İsim yerine satır numarası yazılmış"}
     ]

@@ -1,0 +1,134 @@
+@import "tailwindcss";
+@import "@fontsource-variable/hanken-grotesk/wght.css";
+@import "@fontsource-variable/bricolage-grotesque/wght.css";
+
+/* The palette comes from the two voices: amber is always "me", lagoon always the other
+   side. Petrol is structure and actions. Brick means recording, late or delete. */
+@theme {
+  --color-petrol: #0d3440;
+  --color-petrol-deep: #08262f;
+  --color-petrol-soft: #1d4f5d;
+  --color-ink: #10272e;
+  --color-muted: #536a71;
+  --color-line: #d5dfe1;
+  --color-fog: #eff4f4;
+  --color-paper: #ffffff;
+  --color-me: #eb9c0c;
+  --color-me-ink: #875300;
+  --color-me-soft: #fdf1d9;
+  --color-other: #1a97a6;
+  --color-other-ink: #0b616c;
+  --color-other-soft: #ddf1f3;
+  --color-brick: #b93a24;
+  --color-brick-soft: #fbe7e3;
+  --font-sans: "Hanken Grotesk Variable", "Segoe UI", system-ui, sans-serif;
+  --font-display: "Bricolage Grotesque Variable", "Hanken Grotesk Variable", sans-serif;
+}
+
+@layer base {
+  html {
+    background: var(--color-fog);
+    color: var(--color-ink);
+    font-size: 16px;
+    line-height: 1.55;
+  }
+  body {
+    min-height: 100dvh;
+  }
+  h1,
+  h2,
+  h3 {
+    font-family: var(--font-display);
+    font-weight: 650;
+    letter-spacing: -0.015em;
+    line-height: 1.15;
+    text-wrap: balance;
+  }
+  button,
+  select,
+  summary,
+  label:has(input[type="checkbox"]) {
+    cursor: pointer;
+  }
+  button:disabled {
+    cursor: not-allowed;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-other);
+    outline-offset: 2px;
+  }
+  dialog::backdrop {
+    background: rgb(8 38 47 / 0.55);
+  }
+  time,
+  .num {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+@utility btn {
+  @apply inline-flex min-h-10 items-center justify-center gap-2 rounded-lg px-4 py-2 font-semibold whitespace-nowrap transition-colors disabled:opacity-45;
+}
+@utility btn-main {
+  @apply btn bg-petrol text-white hover:not-disabled:bg-petrol-soft;
+}
+@utility btn-plain {
+  @apply btn border border-line bg-paper text-ink hover:not-disabled:border-petrol-soft;
+}
+@utility btn-stop {
+  @apply btn bg-brick text-white hover:not-disabled:bg-[#9d2f1c];
+}
+@utility btn-icon {
+  @apply inline-grid size-9 shrink-0 place-items-center rounded-lg text-muted transition-colors hover:bg-fog hover:text-ink;
+}
+@utility field {
+  @apply min-h-10 w-full rounded-lg border border-line bg-paper px-3 py-2 text-ink placeholder:text-muted/80;
+}
+@utility link {
+  @apply font-semibold text-other-ink underline-offset-4 hover:underline;
+}
+
+.scroll-thin {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-line) transparent;
+}
+
+/* Start page: the playhead crosses the sample once and each line appears as it is spoken.
+   Everything is visible from the start when motion is reduced. */
+@media (prefers-reduced-motion: no-preference) {
+  .demo-played {
+    animation: uncover 5s linear both;
+  }
+  .demo-head {
+    animation: cross 5s linear both;
+  }
+  .demo-line {
+    animation: appear 0.35s ease-out both;
+  }
+  .rec-dot {
+    animation: pulse-dot 1.6s ease-in-out infinite;
+  }
+}
+@keyframes uncover {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+  to {
+    clip-path: inset(0);
+  }
+}
+@keyframes cross {
+  from {
+    left: 0;
+  }
+}
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes pulse-dot {
+  50% {
+    opacity: 0.35;
+  }
+}

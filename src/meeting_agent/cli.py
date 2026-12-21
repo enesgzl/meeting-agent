@@ -585,21 +585,22 @@ def eval_cmd(
 
 
 @app.command()
-def ui(port: int = typer.Option(8501, help="Local port")) -> None:
-    """Start the Streamlit UI on 127.0.0.1 (usage statistics disabled)."""
-    import subprocess
-    import sys
+def ui(
+    ctx: typer.Context,
+    port: int = typer.Option(8501, help="Local port"),
+    browser: bool = typer.Option(True, help="Open the page in the default browser"),
+) -> None:
+    """Start the web UI on 127.0.0.1."""
+    import socket
 
-    from meeting_agent.ui.theme import cli_flags
+    from meeting_agent.api.app import serve
 
-    app_path = Path(__file__).parent / "ui" / "app.py"
-    cmd = [
-        sys.executable, "-m", "streamlit", "run", str(app_path),
-        "--server.port", str(port),
-        *cli_flags(),
-    ]  # fmt: skip
+    with socket.socket() as s:
+        if s.connect_ex(("127.0.0.1", port)) == 0:
+            console.print(f"[red]{escape(t('ui.port_busy', port=port))}[/]")
+            raise typer.Exit(1)
     console.print(f"http://127.0.0.1:{port}")
-    raise typer.Exit(subprocess.call(cmd))
+    serve(_settings(ctx), port, browser)
 
 
 @app.command()

@@ -41,6 +41,11 @@ class ChannelProcessor:
         self.first_data_offset: float | None = None
         self.padded_seconds = 0.0
         self.finished = False
+        self.level = 0.0  # loudest sample since the last take_level()
+
+    def take_level(self) -> float:
+        level, self.level = self.level, 0.0
+        return level
 
     def _push(self, mono: np.ndarray, last: bool = False) -> None:
         out = self._resampler.resample_chunk(mono, last=last) if self._resampler else mono
@@ -75,6 +80,7 @@ class ChannelProcessor:
             mono = frames.astype(np.float32) / 32768.0
         if mono.size == 0:
             return
+        self.level = max(self.level, float(np.abs(mono).max()))
         dur = mono.size / self.native_rate
         chunk_start = max(0.0, session_time - dur)
         if self.first_data_offset is None:

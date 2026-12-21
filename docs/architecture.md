@@ -19,7 +19,12 @@ Windows 11 with an RTX 3050 Ti (4 GB). Those are marked *(observed)*.
 | `store.py` | SQLite (`meetings.db`): tasks, titles, tags and the user's edits. |
 | `dates.py` | Turns spoken due dates into calendar days, without the LLM. |
 | `templates.py` | Meeting types: summary headings and Whisper terms. |
-| `cli.py`, `ui/` | Typer CLI and Streamlit app. Both call the same functions. |
+| `library.py` | The meeting archive: lists, filters, loads and deletes sessions. |
+| `api/` | FastAPI server for the UI: `app` (routes, local-only guard), `jobs` (background work, GPU lock), `live` (the running recording), `media` (playback file, waveform), `state` (preferences), `views` (JSON shapes). |
+| `web/` | The built UI. Generated from `frontend/`, committed so that users need no Node.js. |
+| `cli.py` | Typer CLI. It calls the same functions as the API. |
+
+The UI source is in `frontend/`: React, TypeScript, Vite, Tailwind CSS, TanStack Query.
 
 ## Recording
 
@@ -132,17 +137,41 @@ delta. On Windows (WDDM), NVML cannot report per-process usage.
 - **`analysis.json` stays the record of what the LLM said.** `store.py` imports its tasks
   once per analysis. A task the user edited or deleted is not overwritten by a later
   analysis, and exports use the edited data.
-- **Navigation is one `session_state` key plus the `page` query parameter.** Each page is a
-  module in `ui/`.
-- **Fragments** redraw only the archive, task list, transcript search, chat and live
-  recording. A button inside a fragment that changes the page must call `st.rerun()`: a
-  callback would redraw only the fragment *(observed)*. `AppTest` does not catch this.
+- **The server owns all work; a browser tab only watches.** Recordings and jobs live in the
+  Python process, so reloading or closing the tab does not stop them. Every tab reads the
+  same state from one server-sent event stream (`/api/events`).
+- **One lock guards the GPU** (`Hub.gpu`). A recording, a job and a chat answer exclude each
+  other. A second request gets HTTP 409 and the UI says what is running.
+- **`/api/status` and `/api/health` are separate.** Checking Ollama and the model cache took
+  about 3 s on the first call *(observed)*, so the page does not wait for it.
+- **Playback** uses one mixed `playback.wav`, and the waveform is reduced to 600 bars. Both
+  are built on first use and cached in the session folder.
+- **Microphone warnings** depend on the loudest level of the whole recording. A participant
+  who only listens for a while is not told that the microphone is broken.
+
+### Local-only guard
+
+The server listens on `127.0.0.1`, but any website open in the same browser can send
+requests there. Therefore:
+
+- the `Host` header must be a local name, which stops DNS rebinding;
+- `Origin`, when present, must be the app itself, and cross-site API requests are refused;
+- a Content-Security-Policy allows only the app's own files, so the UI cannot load anything
+  from the internet.
+
+### Why a browser page and not a desktop app
+
+A desktop shell would add an installer, code signing and a second runtime. It would not make
+transcription faster or give access to anything new: audio is captured in Python either way.
 
 ## Testing
 
 - Unit tests use a scripted fake LLM (`tests/fake_llm.py`), fake audio backends and fake
   Whisper factories, so CI needs no GPU, no audio device and no Ollama.
-- Tests that need real hardware are marked `gpu` / `ollama`.
-- The UI is tested with Streamlit's `AppTest`.
+- The markers `gpu` / `ollama` are reserved for tests that need real hardware; there are none
+  yet. Use `benchmark` and `eval` to check the real models.
+- The API is tested through FastAPI's test client with the same fakes, from upload or recording
+  to the finished meeting. Frontend helpers are tested with Vitest; CI also type-checks and
+  builds the UI.
 - Synthetic Turkish fixtures live in `tests/fixtures/`. `scripts/make_tts_sample.ps1`
   generates TTS audio for benchmarking and evaluation.

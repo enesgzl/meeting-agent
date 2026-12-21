@@ -65,5 +65,5 @@ def run_checks(settings: Settings) -> list[Check]:
     checks.extend(_ollama_check(settings))
     checks.append(_module_check("faster_whisper", "transcribe"))
     checks.append(_module_check("pyaudiowpatch", "audio"))
-    checks.append(_module_check("streamlit", "ui"))
+    checks.append(_module_check("fastapi", "ui"))
     return checks

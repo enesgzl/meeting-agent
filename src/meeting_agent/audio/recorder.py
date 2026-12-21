@@ -134,6 +134,10 @@ class Recorder:
     def elapsed(self) -> float:
         return self.clock() - self._t0 if self._t0 else 0.0
 
+    def levels(self) -> dict[str, float]:
+        """Loudest sample (0-1) per channel since the previous call, for level meters."""
+        return {name: round(proc.take_level(), 4) for name, proc in self._procs.items()}
+
     def stop(self) -> SessionMeta:
         assert self.meta is not None, "not started"
         stop_time = self.elapsed()

@@ -12,6 +12,10 @@ venv/
 .coverage
 htmlcov/
 
+# Node (the built UI in src/meeting_agent/web is committed on purpose)
+node_modules/
+*.tsbuildinfo
+
 # Secrets / local config
 .env
 meeting_agent.toml

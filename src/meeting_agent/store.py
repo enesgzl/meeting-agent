@@ -123,7 +123,7 @@ class Store:
 
     @contextmanager
     def _db(self) -> Iterator[sqlite3.Connection]:
-        """One short connection per operation: Streamlit runs every script on its own thread."""
+        """One short connection per operation: requests are served from different threads."""
         db = sqlite3.connect(self.path, timeout=10)
         db.row_factory = sqlite3.Row
         try:
@@ -311,3 +311,7 @@ class Store:
         """Hidden rather than removed, so a re-analysis does not bring it back."""
         with self._db() as db:
             db.execute("UPDATE tasks SET deleted = 1 WHERE id = ?", (task_id,))
+
+    def restore_task(self, task_id: int) -> None:
+        with self._db() as db:
+            db.execute("UPDATE tasks SET deleted = 0 WHERE id = ?", (task_id,))
