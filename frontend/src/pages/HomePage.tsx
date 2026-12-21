@@ -1,9 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
-import { FileUp, Flag, Mic } from "lucide-react";
+import { AudioLines, FileUp, ListChecks, Mic, NotebookText, TextSearch } from "lucide-react";
 import { Link } from "react-router";
 import { api, type Channel, type Status, type Waveform } from "../api";
-import { Bars } from "../components/Lanes";
-import { MeetingLink, Notice, Voice } from "../components/ui";
+import { Avatar } from "../components/TaskCard";
+import { Bars, PIN, PinIcon } from "../components/Lanes";
+import { MeetingLink, Notice, PanelHead, Voice } from "../components/ui";
 import { useLang, useT } from "../i18n";
 import { byDue, daysLeft, dueText } from "../lib";
 
@@ -30,15 +31,15 @@ const DEMO: Waveform = (() => {
 function Demo() {
   const t = useT();
   return (
-    <figure className="px-6 pt-8 pb-7 sm:px-10" aria-label={t.home.demo}>
-      <div className="relative h-32" aria-hidden>
+    <figure className="px-6 pt-2 pb-8 sm:px-9 lg:py-9" aria-label={t.home.demo}>
+      <div className="relative h-28" aria-hidden>
         <Bars lanes={DEMO} faded />
         <div className="demo-played absolute inset-0">
           <Bars lanes={DEMO} />
         </div>
-        <div className="demo-head absolute inset-y-0 left-full w-0.5 bg-ink" />
+        <div className="demo-head absolute inset-y-0 left-full w-0.5 bg-white" />
       </div>
-      <div className="mt-5 grid gap-4 sm:grid-cols-3">
+      <div className="mt-5 grid gap-4 text-white/90 sm:grid-cols-3">
         {TURNS.map(([channel, start], i) => (
           <p key={i} className="demo-line" style={{ animationDelay: `${start * 5}s` }}>
             <Voice channel={channel} />
@@ -48,18 +49,20 @@ function Demo() {
         ))}
       </div>
       <p
-        className="demo-line mt-6 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-line pt-5"
+        className="demo-line mt-6 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-console-line pt-5"
         style={{ animationDelay: "4.6s" }}
       >
-        <span className="grid h-6 w-5 place-items-center rounded bg-petrol text-white">
-          <Flag size={12} strokeWidth={2.5} />
+        <span className={`grid h-6 w-5 place-items-center rounded ${PIN.task}`}>
+          <PinIcon kind="task" />
         </span>
         <strong>{t.home.demoTask}</strong>
-        <span className="text-muted">{t.home.demoMeta}</span>
+        <span className="text-white/70">{t.home.demoMeta}</span>
       </p>
     </figure>
   );
 }
+
+const STEP_ICONS = [AudioLines, NotebookText, TextSearch, ListChecks];
 
 export function HomePage({ status }: { status?: Status }) {
   const t = useT();
@@ -78,16 +81,16 @@ export function HomePage({ status }: { status?: Status }) {
   ].filter(Boolean);
 
   return (
-    <div className="space-y-12">
-      <section className="grid overflow-hidden rounded-2xl bg-paper lg:grid-cols-[5fr_7fr]">
-        <div className="flex flex-col justify-center bg-petrol px-6 py-9 text-white sm:px-10 lg:py-12">
-          <h1 className="text-4xl leading-[1.05] sm:text-[2.75rem]">{t.home.title}</h1>
-          <p className="mt-4 max-w-[42ch] text-lg text-white/85">{t.home.lead}</p>
+    <div className="space-y-8">
+      <section className="console grid overflow-hidden lg:grid-cols-[5fr_7fr]">
+        <div className="flex flex-col justify-center px-6 pt-9 pb-7 sm:px-9 lg:py-9">
+          <h1 className="text-[2.1rem] leading-[1.06] sm:text-[2.5rem]">{t.home.title}</h1>
+          <p className="mt-3.5 max-w-[42ch] text-white/80">{t.home.lead}</p>
           <div className="mt-7 flex flex-wrap gap-3">
-            <Link to="/record" className="btn bg-me text-petrol-deep hover:bg-[#f6ad27]">
+            <Link to="/record" className="btn-accent">
               <Mic size={19} /> {t.home.record}
             </Link>
-            <Link to="/upload" className="btn border border-white/40 hover:bg-white/10">
+            <Link to="/upload" className="btn border border-white/30 hover:bg-white/10">
               <FileUp size={19} /> {t.home.upload}
             </Link>
           </div>
@@ -99,7 +102,7 @@ export function HomePage({ status }: { status?: Status }) {
 
       {!!missing?.length && (
         <section>
-          <h2 className="mb-3 text-xl">{t.home.notReady}</h2>
+          <h2 className="mb-3 text-lg">{t.home.notReady}</h2>
           <div className="space-y-2">
             {missing.map((x) => (
               <Notice key={String(x)}>{x}</Notice>
@@ -109,33 +112,32 @@ export function HomePage({ status }: { status?: Status }) {
       )}
 
       {!!meetings.data?.length && (
-        <div className="grid items-start gap-x-10 gap-y-10 lg:grid-cols-[3fr_2fr]">
-          <section>
-            <div className="mb-3 flex items-baseline justify-between">
-              <h2 className="text-xl">{t.home.recent}</h2>
-              <Link to="/meetings" className="link">
+        <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,8fr)_minmax(0,5fr)]">
+          <section className="panel overflow-hidden">
+            <PanelHead title={t.home.recent}>
+              <Link to="/meetings" className="link text-sm">
                 {t.seeAll}
               </Link>
-            </div>
-            <div className="divide-y divide-line overflow-hidden rounded-xl bg-paper">
-              {meetings.data.slice(0, 4).map((m) => (
+            </PanelHead>
+            <div className="divide-y divide-line">
+              {meetings.data.slice(0, 5).map((m) => (
                 <MeetingLink key={m.id} meeting={m} />
               ))}
             </div>
           </section>
-          <section>
-            <div className="mb-3 flex items-baseline justify-between">
-              <h2 className="text-xl">{t.home.upcoming}</h2>
-              <Link to="/tasks" className="link">
+          <section className="panel overflow-hidden">
+            <PanelHead title={t.home.upcoming}>
+              <Link to="/tasks" className="link text-sm">
                 {t.seeAll}
               </Link>
-            </div>
+            </PanelHead>
             {upcoming.length ? (
-              <ul className="divide-y divide-line border-y border-line">
+              <ul className="divide-y divide-line">
                 {upcoming.map((x) => (
-                  <li key={x.id} className="flex items-baseline justify-between gap-4 py-3">
-                    <span>
-                      <span className="font-semibold">{x.task}</span>
+                  <li key={x.id} className="flex items-center gap-3 px-5 py-3">
+                    <Avatar name={x.person} />
+                    <span className="min-w-0 flex-1">
+                      <span className="block leading-snug font-medium">{x.task}</span>
                       {x.person && <span className="block text-sm text-muted">{x.person}</span>}
                     </span>
                     <span
@@ -147,23 +149,27 @@ export function HomePage({ status }: { status?: Status }) {
                 ))}
               </ul>
             ) : (
-              <p className="text-muted">{t.home.noUpcoming}</p>
+              <p className="px-5 py-6 text-muted">{t.home.noUpcoming}</p>
             )}
           </section>
         </div>
       )}
 
-      <section>
-        <h2 className="text-xl">{t.home.how}</h2>
-        <ol className="mt-5 grid gap-x-8 gap-y-7 sm:grid-cols-2 xl:grid-cols-4">
-          {t.home.steps.map(([title, text], i) => (
-            <li key={title} className="border-t-2 border-petrol pt-4">
-              <h3 className="text-lg">
-                {i + 1}. {title}
-              </h3>
-              <p className="mt-2 text-muted">{text}</p>
-            </li>
-          ))}
+      <section className="panel">
+        <PanelHead title={t.home.how} />
+        <ol className="grid gap-x-8 gap-y-7 px-5 py-6 sm:grid-cols-2 xl:grid-cols-4">
+          {t.home.steps.map(([title, text], i) => {
+            const Icon = STEP_ICONS[i]!;
+            return (
+              <li key={title}>
+                <Icon size={24} strokeWidth={1.7} className="text-other" />
+                <h3 className="mt-3">
+                  {i + 1}. {title}
+                </h3>
+                <p className="mt-1 text-sm text-muted">{text}</p>
+              </li>
+            );
+          })}
         </ol>
       </section>
     </div>

@@ -12,7 +12,7 @@ export function TemplatePicker({ value, onChange }: { value: string; onChange: (
         {Object.entries(t.options.templates).map(([key, label]) => (
           <label
             key={key}
-            className="cursor-pointer rounded-lg border border-line px-3.5 py-2 font-medium transition-colors hover:border-petrol-soft has-checked:border-petrol has-checked:bg-petrol has-checked:text-white has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-other"
+            className="cursor-pointer rounded-lg border border-line px-3.5 py-1.5 font-medium transition-colors hover:border-muted/70 has-checked:border-other has-checked:bg-other-soft has-checked:text-other-ink has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-other"
           >
             <input
               type="radio"

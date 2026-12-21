@@ -45,9 +45,8 @@ export function UploadPage() {
         </div>
       )}
       {!running && (
-        <div className="grid items-start gap-8 lg:grid-cols-[3fr_2fr]">
-          <div>
-            <div
+        <div className="grid items-stretch gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+          <div
               onDragOver={(e) => {
                 e.preventDefault();
                 setOver(true);
@@ -58,11 +57,11 @@ export function UploadPage() {
                 setOver(false);
                 setFile(e.dataTransfer.files[0] ?? null);
               }}
-              className={`flex min-h-64 flex-col items-center justify-center gap-4 rounded-xl border-2 border-dashed p-8 text-center transition-colors ${over ? "border-other bg-other-soft" : "border-line bg-paper"}`}
+              className={`flex min-h-72 flex-col items-center justify-center gap-4 rounded-xl border-2 border-dashed p-8 text-center transition-colors ${over ? "border-other bg-other-soft" : file ? "border-other/50 bg-paper" : "border-[#c6d2d5] bg-paper"}`}
             >
               {file ? (
                 <>
-                  <FileAudio size={34} className="text-other" />
+                  <span className="grid size-16 place-items-center rounded-full bg-other-soft text-other-ink"><FileAudio size={28} strokeWidth={1.8} /></span>
                   <p className="font-semibold break-all">
                     {file.name}
                     <span className="num block font-normal text-muted">{(file.size / 1e6).toFixed(1)} MB</span>
@@ -70,8 +69,8 @@ export function UploadPage() {
                 </>
               ) : (
                 <>
-                  <FileUp size={34} className="text-other" />
-                  <p className="font-display text-xl font-semibold">{t.upload.drop}</p>
+                  <span className="grid size-16 place-items-center rounded-full bg-other-soft text-other-ink"><FileUp size={28} strokeWidth={1.8} /></span>
+                  <p className="text-lg font-semibold">{t.upload.drop}</p>
                 </>
               )}
               <button type="button" className="btn-plain" onClick={() => input.current?.click()}>
@@ -86,15 +85,7 @@ export function UploadPage() {
               />
               <p className="text-sm text-muted">{t.upload.types}</p>
             </div>
-            <button
-              className="btn-main mt-6 min-h-12 px-6 text-lg"
-              disabled={!file || upload.isPending}
-              onClick={() => file && upload.mutate(file)}
-            >
-              {upload.isPending ? t.upload.sending : t.upload.start}
-            </button>
-          </div>
-          <div className="space-y-6 rounded-xl bg-paper p-6">
+          <div className="panel space-y-6 p-6">
             <MeetingOptions value={options} onChange={setOptions} />
             <label className="block">
               <span className="mb-2 block font-semibold">{t.options.date}</span>
@@ -108,6 +99,14 @@ export function UploadPage() {
               />
               <span className="mt-1.5 block text-sm text-muted">{t.options.dateHint}</span>
             </label>
+            <button
+              type="button"
+              className="btn-main min-h-12 w-full"
+              disabled={!file || upload.isPending}
+              onClick={() => file && upload.mutate(file)}
+            >
+              {upload.isPending ? t.upload.sending : t.upload.start}
+            </button>
           </div>
         </div>
       )}

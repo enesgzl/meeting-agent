@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { texts } from "./i18n";
-import { clock, daysLeft, dueText, lineAt, matches, split, squeeze } from "./lib";
+import { clock, daysLeft, dueText, lineAt, matches, split, squeeze, initials, monthText } from "./lib";
 
 describe("time", () => {
   it("formats positions", () => {
@@ -36,4 +36,14 @@ describe("transcript", () => {
 
 it("keeps the loudest bar when squeezing", () => {
   expect(squeeze([0, 1, 0, 0, 0.5, 0], 3)).toEqual([1, 0, 0.5]);
+});
+
+test("initials use Turkish capitals and at most two words", () => {
+  expect(initials("ilker")).toBe("İ");
+  expect(initials(" Ayşe Nur  Kaya ")).toBe("AK");
+});
+
+test("month headings follow the language", () => {
+  expect(monthText("2026-12-21T10:30", "tr")).toBe("Aralık 2026");
+  expect(monthText("2026-12-21", "en")).toBe("December 2026");
 });

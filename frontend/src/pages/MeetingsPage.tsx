@@ -1,14 +1,15 @@
 import { useQuery } from "@tanstack/react-query";
-import { Search } from "lucide-react";
-import { useSearchParams } from "react-router";
-import { api } from "../api";
-import { MeetingLink, Page } from "../components/ui";
-import { useT } from "../i18n";
-import { matches } from "../lib";
+import { FileUp, Library, Mic, Search } from "lucide-react";
+import { Link, useSearchParams } from "react-router";
+import { api, type MeetingRow } from "../api";
+import { Empty, MeetingLink, Page } from "../components/ui";
+import { useLang, useT } from "../i18n";
+import { matches, monthText } from "../lib";
 
 /** The filter lives in the address, so "back" from a meeting returns to the same list. */
 export function MeetingsPage() {
   const t = useT();
+  const lang = useLang();
   const [params, setParams] = useSearchParams();
   const meetings = useQuery({ queryKey: ["meetings"], queryFn: api.meetings });
   const query = params.get("q") ?? "";
@@ -22,6 +23,12 @@ export function MeetingsPage() {
     (m) => picked.every((x) => m.tags.includes(x)) && matches(query, m.title, ...m.tags),
   );
 
+  const months = new Map<string, MeetingRow[]>(); // the server sorts them, newest first
+  for (const m of shown) {
+    const month = monthText(m.when, lang);
+    months.set(month, [...(months.get(month) ?? []), m]);
+  }
+
   const update = (q: string, chosen: string[]) => {
     const next = new URLSearchParams(q ? { q } : {});
     chosen.forEach((x) => next.append("tag", x));
@@ -29,7 +36,7 @@ export function MeetingsPage() {
   };
 
   return (
-    <Page title={t.meetings.title}>
+    <Page title={t.meetings.title} lead={t.meetings.lead}>
       {all.length > 0 && (
         <div className="mb-6 space-y-3">
           <label className="relative block max-w-xl">
@@ -53,7 +60,7 @@ export function MeetingsPage() {
                     type="button"
                     aria-pressed={on}
                     onClick={() => update(query, on ? picked.filter((x) => x !== tag) : [...picked, tag])}
-                    className={`rounded-md px-2.5 py-1 font-medium transition-colors ${on ? "bg-other-ink text-white" : "bg-other-soft text-other-ink hover:bg-[#c9e8eb]"}`}
+                    className={`rounded-lg border px-2.5 py-1 text-sm font-medium transition-colors ${on ? "border-other-ink bg-other-ink text-white" : "border-line bg-paper text-ink hover:bg-fog"}`}
                   >
                     #{tag} <span className="num opacity-70">{n}</span>
                   </button>
@@ -64,15 +71,29 @@ export function MeetingsPage() {
         </div>
       )}
       {shown.length > 0 ? (
-        <div className="divide-y divide-line overflow-hidden rounded-xl bg-paper">
-          {shown.map((m) => (
-            <MeetingLink key={m.id} meeting={m} />
+        <div className="space-y-7">
+          {[...months].map(([month, rows]) => (
+            <section key={month}>
+              <h2 className="mb-2.5 text-muted">{month}</h2>
+              <div className="panel divide-y divide-line overflow-hidden">
+                {rows.map((m) => (
+                  <MeetingLink key={m.id} meeting={m} dayOnly />
+                ))}
+              </div>
+            </section>
           ))}
         </div>
+      ) : meetings.isPending || all.length ? (
+        <p className="text-muted">{meetings.isPending ? t.loading : t.meetings.noMatch}</p>
       ) : (
-        <p className="text-muted">
-          {meetings.isPending ? t.loading : all.length ? t.meetings.noMatch : t.meetings.empty}
-        </p>
+        <Empty icon={Library} text={t.meetings.empty}>
+          <Link to="/record" className="btn-main">
+            <Mic size={18} /> {t.home.record}
+          </Link>
+          <Link to="/upload" className="btn-plain">
+            <FileUp size={18} /> {t.home.upload}
+          </Link>
+        </Empty>
       )}
     </Page>
   );

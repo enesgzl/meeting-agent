@@ -1,10 +1,10 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Play, Trash2, UserRound } from "lucide-react";
+import { CalendarDays, Play, Plus, Trash2, UserRound } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { Link } from "react-router";
 import { api, type Task, type TaskStatus } from "../api";
 import { useLang, useT } from "../i18n";
-import { clock, daysLeft, dueText, isoDay } from "../lib";
+import { clock, dayText, daysLeft, dueText, initials, isoDay } from "../lib";
 import { useFail, useToast } from "./ui";
 
 export const STATUSES: TaskStatus[] = ["open", "doing", "done"];
@@ -68,18 +68,69 @@ function Inline({ value, label, placeholder, onSave, className = "" }: { value: 
   );
 }
 
-export function TaskCard({ task, showMeeting = false, onListen }: { task: Task; showMeeting?: boolean; onListen?: (time: number) => void }) {
+/** The person's initials, or an empty seat. */
+export function Avatar({ name }: { name: string | null }) {
+  return (
+    <span
+      aria-hidden
+      className={`grid size-7 shrink-0 place-items-center rounded-full text-[0.7rem] font-semibold ${name ? "bg-other-soft text-other-ink" : "border border-dashed border-muted/50 text-muted"}`}
+    >
+      {name ? initials(name) : <UserRound size={14} />}
+    </span>
+  );
+}
+
+/** Shows the date in words; a click opens the browser's calendar. */
+function DateChip({ task }: { task: Task }) {
   const t = useT();
   const lang = useLang();
+  const { edit } = useTaskActions();
+  const due = task.due_date;
+  const left = due && task.status !== "done" ? daysLeft(due) : null;
+  const tone = left === null ? "text-muted" : left < 0 ? "bg-brick-soft text-brick" : left <= 1 ? "bg-me-soft text-me-ink" : "text-ink";
+  return (
+    <label
+      className={`relative inline-flex items-center gap-1.5 rounded-md border border-line px-2 py-0.5 text-sm font-medium hover:border-muted/60 has-focus-visible:outline-2 has-focus-visible:outline-other ${tone}`}
+    >
+      <CalendarDays size={14} />
+      {due ? (left === null || left > 7 ? dayText(due, lang) : dueText(due, t, lang)) : task.due_text || t.tasks.date}
+      <input
+        type="date"
+        aria-label={t.tasks.date}
+        title={due ? dayText(due, lang, true) : t.tasks.date}
+        value={due ?? ""}
+        onClick={(e) => e.currentTarget.showPicker?.()}
+        onChange={(e) => edit({ id: task.id, due_date: e.target.value || null })}
+        className="absolute inset-0 size-full cursor-pointer opacity-0"
+      />
+    </label>
+  );
+}
+
+export function TaskCard({ task, showMeeting = false, onListen }: { task: Task; showMeeting?: boolean; onListen?: (time: number) => void }) {
+  const t = useT();
   const { edit, remove } = useTaskActions();
   const done = task.status === "done";
-  const late = !done && task.due_date !== null && daysLeft(task.due_date) < 0;
   const listen = task.timestamp !== null && (
     <>
-      <Play size={13} fill="currentColor" /> <span className="num">{clock(task.timestamp)}</span>
+      <Play size={12} fill="currentColor" className="shrink-0" /> <span className="num">{clock(task.timestamp)}</span>
     </>
   );
-  const chip = "inline-flex items-center gap-1 text-sm font-semibold text-other-ink hover:underline underline-offset-4";
+  const chip = "inline-flex min-w-0 items-center gap-1.5 text-sm font-medium text-other-ink hover:underline underline-offset-4";
+  const status = (
+    <select
+      aria-label={t.tasks.changeStatus}
+      value={task.status}
+      onChange={(e) => edit({ id: task.id, status: e.target.value as TaskStatus })}
+      className="rounded-md border border-line bg-paper px-1.5 py-0.5 text-sm font-medium hover:border-muted/60"
+    >
+      {STATUSES.map((s) => (
+        <option key={s} value={s}>
+          {t.tasks.status[s]}
+        </option>
+      ))}
+    </select>
+  );
   return (
     <div className="group/task">
       <div className="flex items-start gap-1">
@@ -87,7 +138,7 @@ export function TaskCard({ task, showMeeting = false, onListen }: { task: Task; 
           value={task.task}
           label={t.tasks.title}
           onSave={(v) => v && edit({ id: task.id, task: v })}
-          className={`flex-1 font-semibold ${done ? "text-muted line-through" : ""}`}
+          className={`flex-1 leading-snug font-semibold ${done ? "text-muted line-through" : ""}`}
         />
         <button
           type="button"
@@ -99,54 +150,40 @@ export function TaskCard({ task, showMeeting = false, onListen }: { task: Task; 
         </button>
       </div>
       {task.evidence && <p className="mt-1 text-sm text-muted">“{task.evidence}”</p>}
-      <div className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1.5">
-        <span className="flex items-center gap-1.5 text-sm">
-          <UserRound size={15} className="shrink-0 text-muted" />
+      <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2">
+        <span className="flex items-center gap-2.5 text-sm">
+          <Avatar name={task.person} />
           <Inline
             value={task.person ?? ""}
             label={t.tasks.person}
             placeholder={t.tasks.noPerson}
             onSave={(v) => edit({ id: task.id, person: v })}
-            className="min-w-16"
+            className="min-w-14"
           />
         </span>
-        <span className={`flex items-center gap-1.5 text-sm ${late ? "font-semibold text-brick" : ""}`}>
-          <input
-            type="date"
-            aria-label={t.tasks.date}
-            value={task.due_date ?? ""}
-            onChange={(e) => edit({ id: task.id, due_date: e.target.value || null })}
-            className={`rounded px-1 hover:bg-fog ${task.due_date ? "" : "text-muted"}`}
-          />
-          {task.due_date && !done && dueText(task.due_date, t, lang)}
-          {!task.due_date && task.due_text}
-        </span>
-        <select
-          aria-label={t.tasks.changeStatus}
-          value={task.status}
-          onChange={(e) => edit({ id: task.id, status: e.target.value as TaskStatus })}
-          className="rounded bg-fog px-1.5 py-0.5 text-sm font-semibold"
-        >
-          {STATUSES.map((s) => (
-            <option key={s} value={s}>
-              {t.tasks.status[s]}
-            </option>
-          ))}
-        </select>
-        {listen && onListen && (
+        <DateChip task={task} />
+        {!showMeeting && status}
+        {!showMeeting && listen && onListen && (
           <button type="button" className={chip} title={t.tasks.listen} onClick={() => onListen(task.timestamp!)}>
             {listen}
           </button>
         )}
       </div>
-      {showMeeting && task.meeting && (
-        <Link
-          className={`${chip} mt-2`}
-          title={listen ? t.tasks.listen : undefined}
-          to={`/meetings/${encodeURIComponent(task.session!)}${task.timestamp === null ? "" : `?t=${Math.floor(task.timestamp)}`}`}
-        >
-          {listen} {task.meeting}
-        </Link>
+      {showMeeting && (
+        <div className="mt-3 flex items-center justify-between gap-3 border-t border-line pt-3">
+          {task.meeting ? (
+            <Link
+              className={chip}
+              title={task.meeting}
+              to={`/meetings/${encodeURIComponent(task.session!)}${task.timestamp === null ? "" : `?t=${Math.floor(task.timestamp)}`}`}
+            >
+              {listen} <span className="truncate">{task.meeting}</span>
+            </Link>
+          ) : (
+            <span />
+          )}
+          <span className="shrink-0">{status}</span>
+        </div>
       )}
     </div>
   );
@@ -170,7 +207,9 @@ export function AddTask({ session }: { session?: string }) {
       <input name="task" className="field min-w-48 flex-[3]" placeholder={t.tasks.addPh} aria-label={t.tasks.addPh} />
       <input name="person" className="field min-w-28 flex-1" placeholder={t.tasks.person} aria-label={t.tasks.person} />
       <input name="due" type="date" min={isoDay()} className="field w-auto" aria-label={t.tasks.date} />
-      <button className="btn-plain">{t.tasks.add}</button>
+      <button className="btn-plain">
+        <Plus size={17} /> {t.tasks.add}
+      </button>
     </form>
   );
 }

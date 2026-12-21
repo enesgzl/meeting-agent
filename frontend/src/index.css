@@ -3,15 +3,18 @@
 @import "@fontsource-variable/bricolage-grotesque/wght.css";
 
 /* The palette comes from the two voices: amber is always "me", lagoon always the other
-   side. Petrol is structure and actions. Brick means recording, late or delete. */
+   side. Petrol is for actions. Brick means recording, late or delete.
+   Sound always sits on one dark surface, the console; everything written is on paper. */
 @theme {
   --color-petrol: #0d3440;
   --color-petrol-deep: #08262f;
   --color-petrol-soft: #1d4f5d;
   --color-ink: #10272e;
   --color-muted: #536a71;
-  --color-line: #d5dfe1;
-  --color-fog: #eff4f4;
+  --color-line: #dbe3e5;
+  --color-fog: #f2f5f6;
+  --color-console: #0b2c36;
+  --color-console-line: #234854;
   --color-paper: #ffffff;
   --color-me: #eb9c0c;
   --color-me-ink: #875300;
@@ -21,11 +24,18 @@
   --color-other-soft: #ddf1f3;
   --color-brick: #b93a24;
   --color-brick-soft: #fbe7e3;
+  --shadow-panel: 0 1px 2px rgb(16 39 46 / 0.05);
+  --shadow-pop: 0 10px 30px -8px rgb(8 38 47 / 0.28), 0 2px 6px rgb(8 38 47 / 0.1);
   --font-sans: "Hanken Grotesk Variable", "Segoe UI", system-ui, sans-serif;
   --font-display: "Bricolage Grotesque Variable", "Hanken Grotesk Variable", sans-serif;
 }
 
 @layer base {
+  :root {
+    --lane-other: var(--color-other);
+    --voice-me: var(--color-me-ink);
+    --voice-other: var(--color-other-ink);
+  }
   html {
     background: var(--color-fog);
     color: var(--color-ink);
@@ -38,11 +48,14 @@
   h1,
   h2,
   h3 {
-    font-family: var(--font-display);
     font-weight: 650;
-    letter-spacing: -0.015em;
-    line-height: 1.15;
+    line-height: 1.25;
     text-wrap: balance;
+  }
+  h1 {
+    font-family: var(--font-display);
+    letter-spacing: -0.02em;
+    line-height: 1.12;
   }
   button,
   select,
@@ -66,14 +79,26 @@
   }
 }
 
+@utility panel {
+  @apply rounded-xl border border-line bg-paper shadow-panel;
+}
+@utility console {
+  @apply rounded-xl bg-console text-white;
+  --lane-other: #3fb9c8;
+  --voice-me: #f6b545;
+  --voice-other: #6fd0db;
+}
 @utility btn {
   @apply inline-flex min-h-10 items-center justify-center gap-2 rounded-lg px-4 py-2 font-semibold whitespace-nowrap transition-colors disabled:opacity-45;
 }
 @utility btn-main {
   @apply btn bg-petrol text-white hover:not-disabled:bg-petrol-soft;
 }
+@utility btn-accent {
+  @apply btn bg-me text-petrol-deep hover:not-disabled:bg-[#f8b133];
+}
 @utility btn-plain {
-  @apply btn border border-line bg-paper text-ink hover:not-disabled:border-petrol-soft;
+  @apply btn border border-line bg-paper text-ink shadow-panel hover:not-disabled:border-muted/60 hover:not-disabled:bg-fog;
 }
 @utility btn-stop {
   @apply btn bg-brick text-white hover:not-disabled:bg-[#9d2f1c];
@@ -82,7 +107,7 @@
   @apply inline-grid size-9 shrink-0 place-items-center rounded-lg text-muted transition-colors hover:bg-fog hover:text-ink;
 }
 @utility field {
-  @apply min-h-10 w-full rounded-lg border border-line bg-paper px-3 py-2 text-ink placeholder:text-muted/80;
+  @apply min-h-10 w-full rounded-lg border border-[#c6d2d5] bg-paper px-3 py-2 text-ink transition-colors placeholder:text-muted/80 hover:border-muted/70;
 }
 @utility link {
   @apply font-semibold text-other-ink underline-offset-4 hover:underline;

@@ -1,12 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Download, Pause, Pencil, Play, Search, SendHorizontal, Trash2 } from "lucide-react";
+import { ArrowLeft, CalendarDays, Clock, Download, Pause, Pencil, Play, RotateCcw, RotateCw, Search, SendHorizontal, Trash2 } from "lucide-react";
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { api, type Line, type Meeting } from "../api";
-import { Timeline, type Pin } from "../components/Lanes";
+import { PIN, PinIcon, Timeline, type Pin } from "../components/Lanes";
 import { TemplatePicker } from "../components/MeetingOptions";
 import { AddTask, TaskCard } from "../components/TaskCard";
-import { Dialog, JobPanel, Notice, Tags, Voice, errorText, useFail, useToast } from "../components/ui";
+import { Dialog, JobPanel, Notice, PanelHead, Tags, Voice, errorText, useFail, useToast } from "../components/ui";
 import { useLang, useT } from "../i18n";
 import { clock, lineAt, matches, split, whenText } from "../lib";
 import { useLive } from "../live";
@@ -38,12 +38,12 @@ export function MeetingPage() {
     <>
       <Header meeting={m} />
       {mine && (
-        <div className="mb-8">
+        <div className="mb-6">
           <JobPanel job={mine} />
         </div>
       )}
       <PlayerBar meeting={m} player={player} />
-      <div className="mt-8 grid items-start gap-x-10 gap-y-10 lg:grid-cols-[6fr_5fr]">
+      <div className="mt-6 grid items-start gap-6 lg:grid-cols-[minmax(0,6fr)_minmax(0,5fr)]">
         <Notes meeting={m} onListen={player.playFrom} working={job?.status === "running"} />
         {m.segments.length > 0 && <Transcript lines={m.segments} player={player} />}
       </div>
@@ -88,8 +88,23 @@ function usePlayer(start: number): Player {
   return { audio, time, playing, setPlaying, seek, playFrom };
 }
 
+function SkipButton({ label, onClick, children }: { label: string; onClick: () => void; children: ReactNode }) {
+  return (
+    <button
+      type="button"
+      title={label}
+      aria-label={label}
+      onClick={onClick}
+      className="grid size-10 place-items-center rounded-full text-white/80 transition-colors hover:bg-white/10 hover:text-white"
+    >
+      {children}
+    </button>
+  );
+}
+
 function PlayerBar({ meeting: m, player }: { meeting: Meeting; player: Player }) {
   const t = useT();
+  const lang = useLang();
   const { audio, time, playing, setPlaying, seek } = player;
   const [speed, setSpeed] = useState(1);
   const [broken, setBroken] = useState(false);
@@ -117,7 +132,7 @@ function PlayerBar({ meeting: m, player }: { meeting: Meeting; player: Player })
 
   const toggle = () => (playing ? audio.current?.pause() : void audio.current?.play());
   return (
-    <section className="rounded-xl bg-paper px-5 pt-4 pb-5 sm:px-7">
+    <section className="console px-5 pt-4 pb-5 sm:px-7">
       <audio
         ref={audio}
         src={api.audioUrl(m.id)}
@@ -128,42 +143,61 @@ function PlayerBar({ meeting: m, player }: { meeting: Meeting; player: Player })
         onError={() => setBroken(true)}
       />
       <Timeline lanes={lanes.data ?? {}} duration={duration} time={time} pins={pins} onSeek={seek} />
-      <div className="mt-4 flex flex-wrap items-center gap-4">
+      <div className="mt-5 flex flex-wrap items-center gap-x-5 gap-y-3">
+        <span className="flex items-center gap-1.5">
+        <SkipButton label={t.meeting.back10} onClick={() => seek(Math.max(0, time - 10))}>
+          <RotateCcw size={19} />
+        </SkipButton>
         <button
           type="button"
           onClick={toggle}
-          className="grid size-12 place-items-center rounded-full bg-petrol text-white hover:bg-petrol-soft"
+          className="grid size-12 place-items-center rounded-full bg-white text-petrol transition-colors hover:bg-other-soft"
           aria-label={playing ? t.meeting.pause : t.meeting.play}
         >
           {playing ? <Pause size={20} fill="currentColor" /> : <Play size={20} fill="currentColor" className="ml-0.5" />}
         </button>
-        <span className="num text-lg font-semibold">
-          {clock(time)} <span className="font-normal text-muted">/ {clock(duration)}</span>
+        <SkipButton label={t.meeting.forward10} onClick={() => seek(Math.min(duration, time + 10))}>
+          <RotateCw size={19} />
+        </SkipButton>
         </span>
-        <label className="flex items-center gap-2 text-sm text-muted">
-          {t.meeting.speed}
-          <select
-            value={speed}
-            className="rounded bg-fog px-2 py-1 font-semibold text-ink"
-            onChange={(e) => {
-              const value = Number(e.target.value);
-              setSpeed(value);
-              if (audio.current) audio.current.playbackRate = value;
-            }}
-          >
-            {SPEEDS.map((x) => (
-              <option key={x} value={x}>
-                {x}×
-              </option>
-            ))}
-          </select>
-        </label>
-        {lanes.data?.mic && (
-          <span className="ml-auto flex gap-5">
-            <Voice channel="mic" />
-            <Voice channel="system" />
-          </span>
-        )}
+        <span className="num text-lg font-semibold">
+          {clock(time)} <span className="font-normal text-white/60">/ {clock(duration)}</span>
+        </span>
+        <span role="group" aria-label={t.meeting.speed} className="flex rounded-lg bg-white/10 p-0.5 text-sm">
+          {SPEEDS.map((x) => (
+            <button
+              key={x}
+              type="button"
+              aria-pressed={speed === x}
+              onClick={() => {
+                setSpeed(x);
+                if (audio.current) audio.current.playbackRate = x;
+              }}
+              className={`num rounded-md px-2.5 py-1 font-medium transition-colors ${speed === x ? "bg-white text-petrol" : "text-white/80 hover:bg-white/10"}`}
+            >
+              {x.toLocaleString(lang)}×
+            </button>
+          ))}
+        </span>
+        <span className="ml-auto flex flex-wrap gap-x-5 gap-y-1 text-sm text-white/80">
+          {lanes.data?.mic && (
+            <>
+              <Voice channel="mic" />
+              <Voice channel="system" />
+            </>
+          )}
+          {(["decision", "task"] as const).map(
+            (kind) =>
+              pins.some((x) => x.kind === kind) && (
+                <span key={kind} className="flex items-center gap-1.5">
+                  <span className={`grid size-4.5 place-items-center rounded ${PIN[kind]}`}>
+                    <PinIcon kind={kind} />
+                  </span>
+                  {kind === "task" ? t.meeting.tasks : t.meeting.decisions}
+                </span>
+              ),
+          )}
+        </span>
       </div>
     </section>
   );
@@ -187,10 +221,9 @@ function Transcript({ lines, player }: { lines: Line[]; player: Player }) {
 
   const shown = lines.map((line, i) => [line, i] as const).filter(([x]) => matches(query, x.text));
   return (
-    <section className="min-w-0 lg:sticky lg:top-6">
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-xl">{t.meeting.transcript}</h2>
-        <label className="relative block w-60 max-w-full">
+    <section className="panel min-w-0 overflow-hidden lg:sticky lg:top-6">
+      <PanelHead title={t.meeting.transcript}>
+        <label className="relative block w-56 max-w-full">
           <Search size={16} className="absolute top-1/2 left-3 -translate-y-1/2 text-muted" />
           <input
             type="search"
@@ -201,10 +234,10 @@ function Transcript({ lines, player }: { lines: Line[]; player: Player }) {
             onChange={(e) => setQuery(e.target.value)}
           />
         </label>
-      </div>
-      <ol ref={box} className="scroll-thin relative max-h-[70dvh] overflow-y-auto rounded-xl bg-paper p-2">
-        {shown.map(([line, i]) => (
-          <Row key={i} line={line} index={i} active={i === active && player.time > 0} query={query} onPlay={player.playFrom} />
+      </PanelHead>
+      <ol ref={box} className="scroll-thin relative max-h-[72dvh] overflow-y-auto p-2">
+        {shown.map(([line, i], at) => (
+          <Row key={i} line={line} first={query !== "" || line.channel !== shown[at - 1]?.[0].channel} index={i} active={i === active && player.time > 0} query={query} onPlay={player.playFrom} />
         ))}
         {shown.length === 0 && <li className="p-4 text-muted">{t.meeting.noMatch}</li>}
       </ol>
@@ -212,7 +245,7 @@ function Transcript({ lines, player }: { lines: Line[]; player: Player }) {
   );
 }
 
-const Row = memo(function Row({ line, index, active, query, onPlay }: { line: Line; index: number; active: boolean; query: string; onPlay: (time: number) => void }) {
+const Row = memo(function Row({ line, first, index, active, query, onPlay }: { line: Line; first: boolean; index: number; active: boolean; query: string; onPlay: (time: number) => void }) {
   const edge = line.channel === "mic" ? "border-me" : line.channel === "system" ? "border-other" : "border-line";
   return (
     <li data-line={index}>
@@ -220,11 +253,11 @@ const Row = memo(function Row({ line, index, active, query, onPlay }: { line: Li
         type="button"
         onClick={() => onPlay(line.start)}
         aria-current={active || undefined}
-        className={`grid w-full grid-cols-[3.2rem_1fr] gap-2 rounded-lg px-2.5 py-2 text-left transition-colors ${active ? "bg-other-soft" : "hover:bg-fog"}`}
+        className={`grid w-full grid-cols-[3.2rem_1fr] gap-2 rounded-lg px-2.5 py-1.5 text-left transition-colors ${active ? "bg-other-soft" : "hover:bg-fog"}`}
       >
         <time className="num pt-0.5 text-sm text-muted">{clock(line.start)}</time>
         <span className={`border-l-3 pl-3 ${edge}`}>
-          <Voice channel={line.channel} speaker={line.speaker} />
+          {first && <Voice channel={line.channel} speaker={line.speaker} />}
           <span className="block">
             {split(line.text, query).map((x, i) =>
               x.hit ? (
@@ -266,8 +299,8 @@ function Notes({ meeting: m, onListen, working }: { meeting: Meeting; onListen: 
   if (!m.analysis) return <div />;
 
   return (
-    <section className="min-w-0">
-      <div role="tablist" className="scroll-thin mb-6 flex gap-6 overflow-x-auto border-b border-line">
+    <section className="panel min-w-0">
+      <div role="tablist" className="scroll-thin flex gap-6 overflow-x-auto border-b border-line px-5">
         {tabs.map(([key, label]) => (
           <button
             key={key}
@@ -275,16 +308,16 @@ function Notes({ meeting: m, onListen, working }: { meeting: Meeting; onListen: 
             type="button"
             aria-selected={tab === key}
             onClick={() => setTab(key)}
-            className={`-mb-px border-b-3 pb-2.5 font-display text-lg font-semibold whitespace-nowrap ${tab === key ? "border-petrol text-ink" : "border-transparent text-muted hover:text-ink"}`}
+            className={`min-h-14 border-b-2 font-semibold whitespace-nowrap ${tab === key ? "border-other text-ink" : "border-transparent text-muted hover:text-ink"}`}
           >
             {label}
             {key === "tasks" && m.tasks.length > 0 && (
-              <span className="num ml-2 text-base font-normal text-muted">{m.tasks.length}</span>
+              <span className="num ml-2 rounded-full bg-fog px-2 text-sm font-medium text-muted">{m.tasks.length}</span>
             )}
           </button>
         ))}
       </div>
-      <div role="tabpanel">
+      <div role="tabpanel" className="px-5 py-5 sm:px-6">
         {tab === "summary" && <Summary meeting={m} onListen={onListen} />}
         {tab === "tasks" && (
           <div className="space-y-4">
@@ -326,12 +359,12 @@ function Summary({ meeting: m, onListen }: { meeting: Meeting; onListen: (time: 
   const a = m.analysis!;
   return (
     <div className="space-y-9">
-      <p className="max-w-[68ch] text-lg whitespace-pre-line">{a.summary}</p>
+      <p className="max-w-[68ch] text-[1.05rem] leading-relaxed whitespace-pre-line">{a.summary}</p>
       {a.sections.length > 0 && (
         <div className="grid gap-x-8 gap-y-6 sm:grid-cols-2">
           {a.sections.map((s) => (
             <div key={s.title}>
-              <h3 className="text-lg">{s.title}</h3>
+              <h3>{s.title}</h3>
               <ul className="mt-2 list-disc space-y-1.5 pl-5 marker:text-other">
                 {s.items.map((x) => (
                   <li key={x}>{x}</li>
@@ -342,7 +375,7 @@ function Summary({ meeting: m, onListen }: { meeting: Meeting; onListen: (time: 
         </div>
       )}
       <div>
-        <h3 className="text-lg">{t.meeting.decisions}</h3>
+        <h3>{t.meeting.decisions}</h3>
         {a.decisions.length === 0 ? (
           <p className="mt-2 text-muted">{t.meeting.none}</p>
         ) : (
@@ -350,8 +383,12 @@ function Summary({ meeting: m, onListen }: { meeting: Meeting; onListen: (time: 
             {a.decisions.map((d, i) => {
               const replaced = d.superseded_by !== null;
               return (
-                <li key={i} className="grid grid-cols-[1.5rem_1fr] gap-2 py-3.5">
-                  <span className="num font-semibold text-muted">{i + 1}.</span>
+                <li key={i} className="grid grid-cols-[1.5rem_1fr] gap-3 py-3.5">
+                  <span
+                    className={`num mt-px grid size-6 place-items-center rounded-full text-xs font-semibold ${replaced ? "bg-fog text-muted" : "bg-other-soft text-other-ink"}`}
+                  >
+                    {i + 1}
+                  </span>
                   <div>
                     <p className={`font-semibold ${replaced ? "text-muted line-through" : ""}`}>{d.text}</p>
                     <p className="mt-0.5 text-sm text-muted">“{d.evidence}”</p>
@@ -384,12 +421,10 @@ function Ask({ meeting: m, history, setHistory, working }: { meeting: Meeting; h
   const t = useT();
   const fail = useFail();
   const [asking, setAsking] = useState(false);
-  const submit = async (e: FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    const input = e.currentTarget.elements.namedItem("question") as HTMLInputElement;
-    const question = input.value.trim();
-    if (!question || asking) return;
-    input.value = "";
+  const [draft, setDraft] = useState("");
+  const ask = async (question: string) => {
+    if (!question || asking || working) return;
+    setDraft("");
     const before = history;
     const show = (answer: string) =>
       setHistory([...before, { role: "user", content: question }, { role: "assistant", content: answer }]);
@@ -399,7 +434,7 @@ function Ask({ meeting: m, history, setHistory, working }: { meeting: Meeting; h
       await api.chat(m.id, question, before, show);
     } catch (error) {
       setHistory(before);
-      input.value = question; // nothing typed is lost
+      setDraft(question); // nothing typed is lost
       fail(error);
     } finally {
       setAsking(false);
@@ -421,8 +456,29 @@ function Ask({ meeting: m, history, setHistory, working }: { meeting: Meeting; h
           ),
         )}
       </div>
-      <form onSubmit={submit} className="flex gap-2">
-        <input name="question" className="field" maxLength={2000} autoComplete="off" placeholder={t.meeting.askPh} aria-label={t.meeting.ask} disabled={working} />
+      {history.length === 0 && (
+        <div className="mb-5 flex flex-wrap gap-2">
+          {t.meeting.suggestions.map((x) => (
+            <button
+              key={x}
+              type="button"
+              disabled={working}
+              onClick={() => void ask(x)}
+              className="rounded-lg border border-line px-3 py-1.5 text-sm font-medium text-other-ink transition-colors hover:bg-other-soft disabled:opacity-45"
+            >
+              {x}
+            </button>
+          ))}
+        </div>
+      )}
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          void ask(draft.trim());
+        }}
+        className="flex gap-2"
+      >
+        <input value={draft} onChange={(e) => setDraft(e.target.value)} className="field" maxLength={2000} autoComplete="off" placeholder={t.meeting.askPh} aria-label={t.meeting.ask} disabled={working} />
         <button className="btn-main" disabled={asking || working}>
           <SendHorizontal size={18} /> {t.meeting.send}
         </button>
@@ -461,12 +517,12 @@ function Details({ meeting: m }: { meeting: Meeting }) {
         <p className="text-sm text-muted">{t.meeting.reanalyzeHint}</p>
       </div>
       <div>
-        <h3 className="text-lg">{t.meeting.models}</h3>
+        <h3>{t.meeting.models}</h3>
         <p className="mt-1">{[m.whisper && `Whisper ${m.whisper}`, a.model].filter(Boolean).join(", ")}</p>
       </div>
       {a.rejected.length > 0 && (
         <div>
-          <h3 className="text-lg">{t.meeting.rejected}</h3>
+          <h3>{t.meeting.rejected}</h3>
           <p className="mt-1 text-sm text-muted">{t.meeting.rejectedHint}</p>
           <ul className="mt-2 divide-y divide-line">
             {a.rejected.map((x, i) => (
@@ -490,15 +546,22 @@ function Header({ meeting: m }: { meeting: Meeting }) {
   const [dialog, setDialog] = useState<"edit" | "delete" | null>(null);
   const close = () => setDialog(null);
   return (
-    <header className="mb-7">
-      <Link to="/meetings" className="mb-3 inline-flex items-center gap-1.5 font-medium text-muted hover:text-ink">
+    <header className="mb-6">
+      <Link to="/meetings" className="mb-3 inline-flex items-center gap-1.5 text-sm font-medium text-muted hover:text-ink">
         <ArrowLeft size={17} /> {t.meeting.back}
       </Link>
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0">
-          <h1 className="text-3xl break-words">{m.title}</h1>
+          <h1 className="text-[1.75rem] break-words">{m.title}</h1>
           <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-muted">
-            <time>{whenText(m, lang)}</time>
+            <span className="flex items-center gap-1.5">
+              <CalendarDays size={16} /> <time>{whenText(m, lang)}</time>
+            </span>
+            {m.duration ? (
+              <span className="num flex items-center gap-1.5">
+                <Clock size={16} /> {clock(m.duration)}
+              </span>
+            ) : null}
             <Tags tags={m.tags} />
           </div>
         </div>
@@ -548,7 +611,7 @@ function ExportMenu({ meeting: m }: { meeting: Meeting }) {
       <summary className="btn-plain list-none [&::-webkit-details-marker]:hidden">
         <Download size={17} /> {t.meeting.export}
       </summary>
-      <div className="absolute left-0 z-20 mt-1.5 min-w-56 rounded-lg border border-line bg-paper p-1.5 sm:right-0 sm:left-auto">
+      <div className="absolute left-0 z-20 mt-1.5 min-w-56 rounded-lg border border-line bg-paper p-1.5 shadow-pop sm:right-0 sm:left-auto">
         {kinds.map((k) => (
           <a
             key={k}

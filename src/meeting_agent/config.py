@@ -36,7 +36,7 @@ def default_data_dir() -> Path:
 
 
 class WhisperSettings(BaseModel):
-    model_size: str = "medium"
+    model_size: str = "large-v3-turbo"
     device: Literal["auto", "cuda", "cpu"] = "auto"
     # None = pick per device: int8_float16 on CUDA, int8 on CPU.
     compute_type: str | None = None

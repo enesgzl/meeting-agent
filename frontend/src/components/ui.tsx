@@ -1,4 +1,4 @@
-import { CircleAlert, X } from "lucide-react";
+import { Check, CircleAlert, X, type LucideIcon } from "lucide-react";
 import {
   createContext,
   useCallback,
@@ -11,7 +11,8 @@ import {
 import { Link } from "react-router";
 import { ApiError, type Channel, type Job, type MeetingRow } from "../api";
 import { useLang, useT, type Texts } from "../i18n";
-import { clock, whenText } from "../lib";
+import { clock, weekdayText, whenText } from "../lib";
+import { MiniWave } from "./Lanes";
 
 export function errorText(error: unknown, t: Texts): string {
   const code = error instanceof ApiError ? error.code : "unexpected";
@@ -19,9 +20,9 @@ export function errorText(error: unknown, t: Texts): string {
 }
 
 export function Notice({ children, tone = "info" }: { children: ReactNode; tone?: "info" | "bad" }) {
-  const colors = tone === "bad" ? "bg-brick-soft text-brick" : "bg-me-soft text-me-ink";
+  const colors = tone === "bad" ? "border-brick/25 bg-brick-soft text-brick" : "border-me/35 bg-me-soft text-me-ink";
   return (
-    <div role={tone === "bad" ? "alert" : "status"} className={`flex items-start gap-2.5 rounded-lg px-4 py-3 ${colors}`}>
+    <div role={tone === "bad" ? "alert" : "status"} className={`flex items-start gap-2.5 rounded-lg border px-4 py-3 ${colors}`}>
       <CircleAlert size={19} className="mt-0.5 shrink-0" />
       <div className="min-w-0 break-words">{children}</div>
     </div>
@@ -31,10 +32,10 @@ export function Notice({ children, tone = "info" }: { children: ReactNode; tone?
 export function Page({ title, lead, action, children }: { title: string; lead?: string; action?: ReactNode; children: ReactNode }) {
   return (
     <>
-      <header className="mb-7 flex flex-wrap items-end justify-between gap-4">
+      <header className="mb-6 flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-3xl">{title}</h1>
-          {lead && <p className="mt-2 max-w-[60ch] text-muted">{lead}</p>}
+          <h1 className="text-[1.75rem]">{title}</h1>
+          {lead && <p className="mt-1.5 max-w-[64ch] text-muted">{lead}</p>}
         </div>
         {action}
       </header>
@@ -48,7 +49,7 @@ export function Voice({ channel, speaker }: { channel: Channel | null; speaker?:
   if (!channel) return speaker ? <span className="text-sm font-semibold text-muted">{speaker}</span> : null;
   const mine = channel === "mic";
   return (
-    <span className={`text-sm font-semibold ${mine ? "text-me-ink" : "text-other-ink"}`}>
+    <span className={`text-sm font-semibold ${mine ? "text-[var(--voice-me)]" : "text-[var(--voice-other)]"}`}>
       {mine ? t.me : t.others}
     </span>
   );
@@ -59,7 +60,7 @@ export function Tags({ tags }: { tags: string[] }) {
   return (
     <span className="flex flex-wrap gap-1.5">
       {tags.map((x) => (
-        <span key={x} className="rounded bg-other-soft px-1.5 text-sm font-medium text-other-ink">
+        <span key={x} className="rounded-md bg-other-soft px-1.5 py-px text-[0.8rem] font-medium text-other-ink">
           #{x}
         </span>
       ))}
@@ -67,23 +68,55 @@ export function Tags({ tags }: { tags: string[] }) {
   );
 }
 
-export function MeetingLink({ meeting: m }: { meeting: MeetingRow }) {
+/** Heading of a panel, with a link or control on the right. */
+export function PanelHead({ title, children }: { title: string; children?: ReactNode }) {
+  return (
+    <div className="flex min-h-14 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-line px-5 py-2.5">
+      <h2 className="text-lg">{title}</h2>
+      {children}
+    </div>
+  );
+}
+
+export function Empty({ icon: Icon, text, children }: { icon: LucideIcon; text: string; children?: ReactNode }) {
+  return (
+    <div className="panel flex flex-col items-center px-6 py-14 text-center">
+      <span className="grid size-14 place-items-center rounded-full bg-other-soft text-other-ink">
+        <Icon size={26} strokeWidth={1.8} />
+      </span>
+      <p className="mt-4 max-w-[44ch] text-muted">{text}</p>
+      {children && <div className="mt-6 flex flex-wrap justify-center gap-3">{children}</div>}
+    </div>
+  );
+}
+
+/** `dayOnly`: the list is grouped by month, so the row leads with the day. */
+export function MeetingLink({ meeting: m, dayOnly = false }: { meeting: MeetingRow; dayOnly?: boolean }) {
   const t = useT();
   const lang = useLang();
   return (
     <Link
       to={`/meetings/${encodeURIComponent(m.id)}`}
-      className="grid gap-x-6 gap-y-1 px-5 py-4 transition-colors hover:bg-fog sm:grid-cols-[1fr_auto] sm:items-center"
+      className="flex items-center gap-4 px-5 py-3.5 transition-colors hover:bg-fog sm:gap-5"
     >
-      <span className="min-w-0">
-        <span className="block truncate text-lg font-semibold">{m.title}</span>
-        <span className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-muted">
-          <time>{whenText(m, lang)}</time>
+      {dayOnly && (
+        <span className="w-10 shrink-0 text-center leading-none">
+          <span className="num block text-xl font-semibold">{Number(m.when.slice(8, 10))}</span>
+          <span className="mt-1 block text-[0.8rem] text-muted">{weekdayText(m.when, lang)}</span>
+        </span>
+      )}
+      <span className="min-w-0 flex-1">
+        <span className="block truncate font-semibold">{m.title}</span>
+        <span className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted">
+          {dayOnly ? m.has_time && <time>{m.when.slice(11, 16)}</time> : <time>{whenText(m, lang)}</time>}
           <Tags tags={m.tags} />
         </span>
       </span>
-      <span className="flex items-center gap-4 text-sm sm:flex-col sm:items-end sm:gap-1">
-        {m.duration ? <span className="num text-base font-semibold">{clock(m.duration)}</span> : null}
+      <span className="hidden md:block">
+        <MiniWave meeting={m.id} />
+      </span>
+      <span className="w-24 shrink-0 text-right text-sm">
+        {m.duration ? <span className="num block font-semibold">{clock(m.duration)}</span> : null}
         {m.state !== "ready" ? (
           <span className="font-semibold text-me-ink">{t.meetings.state[m.state]}</span>
         ) : (
@@ -93,6 +126,10 @@ export function MeetingLink({ meeting: m }: { meeting: MeetingRow }) {
     </Link>
   );
 }
+
+const STAGES = ["transcribing", "windows", "summary"] as const;
+/** The short stages belong to the longer one they follow. */
+const STAGE_OF: Record<string, number> = { starting: 0, transcribing: 0, windows: 1, supersede: 1, summary: 2, title: 2 };
 
 /** Progress of the background job, with the summary as it is written. */
 export function JobPanel({ job }: { job: Job }) {
@@ -107,11 +144,29 @@ export function JobPanel({ job }: { job: Job }) {
       </Notice>
     );
   }
+  const steps = job.kind === "analyze" ? STAGES.slice(1) : STAGES;
+  const at = Math.max(0, (STAGE_OF[job.stage] ?? 0) - (STAGES.length - steps.length));
   const part = job.total ? Math.min(1, job.done / job.total) : null;
   return (
-    <section className="rounded-xl border border-line bg-paper p-6" aria-live="polite">
+    <section className="panel p-6" aria-live="polite">
+      <ol className="mb-6 flex flex-wrap gap-x-7 gap-y-2">
+        {steps.map((stage, i) => (
+          <li
+            key={stage}
+            aria-current={i === at ? "step" : undefined}
+            className={`flex items-center gap-2 text-sm ${i === at ? "font-semibold" : "text-muted"}`}
+          >
+            <span
+              className={`num grid size-6 place-items-center rounded-full text-xs font-semibold ${i < at ? "bg-other text-white" : i === at ? "bg-petrol text-white" : "bg-fog text-muted"}`}
+            >
+              {i < at ? <Check size={14} strokeWidth={3} /> : i + 1}
+            </span>
+            {t.jobSteps[stage]}
+          </li>
+        ))}
+      </ol>
       <div className="flex items-baseline justify-between gap-4">
-        <h2 className="text-xl">{t.job[job.stage] ?? t.job.starting}</h2>
+        <h2 className="text-lg">{t.job[job.stage] ?? t.job.starting}</h2>
         {job.stage === "transcribing" && job.total > 0 && (
           <span className="num text-muted">
             {clock(job.done)} / {clock(job.total)}
@@ -147,7 +202,7 @@ export function Dialog({ title, open, onClose, children }: { title: string; open
       ref={ref}
       onClose={onClose}
       aria-label={title}
-      className="m-auto w-[min(30rem,calc(100vw-2rem))] rounded-xl bg-paper p-6 text-ink"
+      className="m-auto w-[min(30rem,calc(100vw-2rem))] rounded-xl bg-paper p-6 text-ink shadow-pop"
     >
       <div className="mb-5 flex items-start justify-between gap-4">
         <h2 className="text-xl">{title}</h2>
@@ -188,7 +243,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       <div aria-live="polite" className="pointer-events-none fixed inset-x-0 bottom-20 z-50 flex justify-center px-4 md:bottom-6">
         {toast && (
           <div
-            className={`pointer-events-auto flex max-w-xl items-center gap-4 rounded-lg px-4 py-3 text-white ${toast.bad ? "bg-brick" : "bg-petrol-deep"}`}
+            className={`pointer-events-auto flex max-w-xl items-center gap-4 rounded-lg px-4 py-3 text-white shadow-pop ${toast.bad ? "bg-brick" : "bg-petrol-deep"}`}
           >
             <span>{toast.text}</span>
             {toast.action && (

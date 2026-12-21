@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/logo.svg" width="88" alt="meeting-agent logo"></p>
+
 # meeting-agent
 
 **Türkçe** · [English](#english)
@@ -18,6 +20,14 @@ telemetri ve hesap gerektirmez. Ağ trafiği yalnızca `localhost`'taki Ollama'y
   önbelleği kullanılır.
 
 ## Arayüz
+
+![Toplantı ekranı: oynatıcı, özet ve transkript](docs/meeting.png)
+
+| Başlangıç | Görevler |
+|---|---|
+| ![Başlangıç ekranı](docs/home.png) | ![Görev panosu](docs/tasks.png) |
+
+Ekran görüntülerindeki toplantılar uydurmadır.
 
 `meeting-agent ui` tarayıcıda yerel bir React uygulaması açar. Node.js gerekmez: derlenmiş
 arayüz paketle gelir.
@@ -99,7 +109,7 @@ ollama pull qwen2.5:3b
 meeting-agent doctor        # Python, GPU, Ollama ve paketleri kontrol eder
 ```
 
-Whisper modeli ilk kullanımda Hugging Face'ten indirilir (varsayılan `medium` yaklaşık 1,5 GB) ve
+Whisper modeli ilk kullanımda Hugging Face'ten indirilir (varsayılan `large-v3-turbo` yaklaşık 1,6 GB) ve
 önbelleğe alınır. Sonraki açılışlar ağa çıkmadan yerel dosyadan yüklenir. Tamamen
 çevrimdışı çalışmak için modeli bir kez indirdikten sonra `whisper.allow_download = false`
 ayarını yapın.
@@ -147,7 +157,7 @@ Loglar ve aşama süreleri JSON satırları olarak `logs\meeting_agent.jsonl` do
 
 ```powershell
 $env:MEETING_AGENT_LLM__MODEL = "qwen2.5:7b"
-$env:MEETING_AGENT_WHISPER__MODEL_SIZE = "medium"
+$env:MEETING_AGENT_WHISPER__MODEL_SIZE = "small"
 $env:MEETING_AGENT_DATA_DIR = "D:\ToplantiVerisi"
 meeting-agent config        # geçerli ayarları gösterir
 ```
@@ -215,9 +225,9 @@ Kendi kayıtlarınızla değerlendirme yapmak için: [eval/README.md](eval/READM
   transkriptte yoksa ⚠️ ile işaretlenir.
 - **Terim listesi sınırlı yardımcı olur:** geliştirme sırasında denenen kayıtlarda şablon
   terimleri transkripti ölçülebilir biçimde iyileştirmedi, katılımcı adları ise iyileştirdi.
-  Model boyutu daha etkilidir: varsayılan `medium`, `small`'un kaçırdığı cümleleri yakaladı.
+  Model boyutu daha etkilidir: `medium`, `small`'un kaçırdığı cümleleri yakaladı.
   Bilgisayarınız yavaş kalırsa `small` seçin.
-- **Gürültülü odada `large-v3-turbo` deneyin.** RTX 3050 Ti'de, yapay olarak yankı ve gürültü
+- **Varsayılan model `large-v3-turbo`,** çünkü gürültüde `medium`'dan iyi çıktı. RTX 3050 Ti'de, yapay olarak yankı ve gürültü
   eklenmiş tek bir sentetik Türkçe kayıtta (3 deneme ortalaması) WER 0,15'ten 0,12'ye, daha ağır
   koşulda 0,37'den 0,31'e indi; RTF 0,058 yerine 0,026 oldu. Gerçek mikrofonla ölçülmedi.
 - **Ekran kayıt boyunca açık kalır:** bilgisayar uykuya geçerse kayıt kesileceği için uyku
@@ -388,9 +398,9 @@ recordings.
   model if your GPU allows.
 - **Term lists help little.** In the recordings tried during development, template terms
   did not measurably improve the transcript; participant names did. If sentences are
-  missing, model size matters more: the default `medium` caught sentences that `small`
+  missing, model size matters more: `medium` caught sentences that `small`
   missed. Choose `small` if your computer is too slow.
-- **Try `large-v3-turbo` in a noisy room.** On an RTX 3050 Ti, with echo and noise added to one
+- **The default is `large-v3-turbo`,** because it did better than `medium` in noise. On an RTX 3050 Ti, with echo and noise added to one
   synthetic Turkish recording (mean of 3 runs), WER fell from 0.15 to 0.12, and from 0.37 to 0.31
   in the harder case; RTF was 0.026 instead of 0.058. Not measured with a real microphone.
 - **The screen stays on while recording.** Sleep would cut the recording, so it is blocked.

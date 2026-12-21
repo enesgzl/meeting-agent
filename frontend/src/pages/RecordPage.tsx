@@ -1,11 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Mic, Square } from "lucide-react";
+import { Headphones, Mic, Square, UsersRound } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { api, type Status } from "../api";
 import { Bars } from "../components/Lanes";
 import { MeetingOptions } from "../components/MeetingOptions";
-import { Notice, Page, Voice, useFail } from "../components/ui";
+import { Notice, Page, PanelHead, Voice, useFail } from "../components/ui";
 import { useT } from "../i18n";
 import { clock } from "../lib";
 import { useLive } from "../live";
@@ -14,6 +14,10 @@ export function RecordPage({ status }: { status?: Status }) {
   const { live } = useLive();
   return live ? <Recording /> : <Setup status={status} />;
 }
+
+const TIP_ICONS = [Headphones, Mic, UsersRound];
+/** Both lanes before anyone speaks. */
+const IDLE = { mic: Array<number>(90).fill(0.045), system: Array<number>(90).fill(0.045) };
 
 function Setup({ status }: { status?: Status }) {
   const t = useT();
@@ -31,9 +35,9 @@ function Setup({ status }: { status?: Status }) {
 
   return (
     <Page title={t.record.title} lead={t.record.lead}>
-      <div className="grid items-start gap-10 lg:grid-cols-[3fr_2fr]">
+      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
         <form
-          className="space-y-6 rounded-xl bg-paper p-6 sm:p-8"
+          className="panel space-y-6 p-6"
           onSubmit={(e) => {
             e.preventDefault();
             start.mutate();
@@ -54,7 +58,7 @@ function Setup({ status }: { status?: Status }) {
             </select>
           </label>
           <MeetingOptions value={options} onChange={setOptions} />
-          <label className="flex items-start gap-3">
+          <label className="flex items-start gap-3 border-t border-line pt-6">
             <input
               type="checkbox"
               className="mt-1 size-4.5 accent-petrol"
@@ -63,19 +67,36 @@ function Setup({ status }: { status?: Status }) {
             />
             {t.record.consent}
           </label>
-          <button className="btn-stop min-h-12 px-6 text-lg" disabled={!consent || start.isPending}>
+          <button className="btn-stop min-h-12 w-full px-6 text-lg sm:w-auto" disabled={!consent || start.isPending}>
             <Mic size={20} /> {t.record.start}
           </button>
         </form>
-        <aside>
-          <h2 className="text-xl">{t.record.tipsTitle}</h2>
-          <ul className="mt-4 space-y-3">
-            {t.record.tips.map((x) => (
-              <li key={x} className="border-l-3 border-me pl-4">
-                {x}
-              </li>
-            ))}
-          </ul>
+        <aside className="space-y-6">
+          <div className="console px-6 py-5 text-sm">
+            <p>
+              <Voice channel="mic" /> <span className="text-white/75">{t.record.yours}</span>
+            </p>
+            <div className="relative my-1 h-20" aria-hidden>
+              <Bars lanes={IDLE} />
+            </div>
+            <p>
+              <Voice channel="system" /> <span className="text-white/75">{t.record.theirs}</span>
+            </p>
+          </div>
+          <section className="panel">
+            <PanelHead title={t.record.tipsTitle} />
+            <ul className="space-y-4 px-5 py-5">
+              {t.record.tips.map((x, i) => {
+                const Icon = TIP_ICONS[i]!;
+                return (
+                  <li key={x} className="flex gap-3">
+                    <Icon size={20} strokeWidth={1.8} className="mt-0.5 shrink-0 text-other" />
+                    {x}
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
         </aside>
       </div>
     </Page>
@@ -107,36 +128,37 @@ function Recording() {
 
   return (
     <>
-      <header className="mb-6 flex flex-wrap items-center justify-between gap-4">
-        <h1 className="flex items-center gap-4 text-3xl">
-          <span className="rec-dot size-4 rounded-full bg-brick" />
-          {t.record.live}
-          <time className="num text-muted">{clock(live.elapsed)}</time>
-        </h1>
-        <button className="btn-stop min-h-12 px-6" disabled={stop.isPending} onClick={() => stop.mutate()}>
-          <Square size={16} fill="currentColor" /> {t.record.stop}
-        </button>
-      </header>
-      <section className="rounded-xl bg-paper p-6">
-        <div className="flex flex-wrap justify-between gap-x-6 text-sm text-muted">
-          <span>
-            <Voice channel="mic" /> {live.devices.mic}
-          </span>
-        </div>
-        <div className="relative my-2 h-36" aria-hidden>
+      <section className="console px-5 py-6 sm:px-8">
+        <header className="flex flex-wrap items-center justify-between gap-4">
+          <h1 className="flex items-center gap-3.5 text-2xl">
+            <span className="rec-dot size-3.5 rounded-full bg-[#ff6b4f]" />
+            {t.record.live}
+          </h1>
+          <time className="num text-4xl font-semibold sm:order-last sm:w-full sm:pt-2 sm:text-5xl">{clock(live.elapsed)}</time>
+          <button className="btn-stop min-h-12 px-6 max-sm:w-full" disabled={stop.isPending} onClick={() => stop.mutate()}>
+            <Square size={16} fill="currentColor" /> {t.record.stop}
+          </button>
+        </header>
+        <p className="mt-6 text-sm">
+          <Voice channel="mic" /> <span className="text-white/65">{live.devices.mic}</span>
+        </p>
+        <div className="relative my-2 h-40" aria-hidden>
           <Bars lanes={{ mic: lift(levels.mic), system: lift(levels.system) }} />
         </div>
-        <span className="text-sm text-muted">
-          <Voice channel="system" /> {live.devices.system}
-        </span>
+        <p className="text-sm">
+          <Voice channel="system" /> <span className="text-white/65">{live.devices.system}</span>
+        </p>
       </section>
       {warning && (
         <div className="mt-4">
           <Notice>{warning}</Notice>
         </div>
       )}
-      <section className="mt-8" aria-live="polite">
-        <h2 className="mb-4 text-xl">{t.meeting.transcript}</h2>
+      <section className="panel mt-6" aria-live="polite">
+        <PanelHead title={t.meeting.transcript}>
+          <span className="text-sm text-muted">{t.record.leave}</span>
+        </PanelHead>
+        <div className="px-5 py-5">
         {lines.length === 0 && <p className="text-muted">{t.record.waiting(Math.round(live.segment_seconds) + 5)}</p>}
         <ul className="max-w-[80ch] space-y-3">
           {[...lines]
@@ -151,7 +173,7 @@ function Recording() {
             ))}
         </ul>
         <div ref={end} />
-        <p className="mt-6 text-sm text-muted">{t.record.leave}</p>
+        </div>
       </section>
     </>
   );

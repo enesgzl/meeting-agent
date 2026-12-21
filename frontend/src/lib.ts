@@ -29,6 +29,22 @@ export function whenText(m: Pick<MeetingRow, "when" | "has_time">, lang: Lang): 
   return m.has_time ? `${day} ${m.when.slice(11, 16)}` : day;
 }
 
+/** Heading for a group of meetings: "Aralık 2026" */
+export function monthText(day: string, lang: Lang): string {
+  return new Date(`${day.slice(0, 10)}T00:00`).toLocaleDateString(lang, { month: "long", year: "numeric" });
+}
+
+export function weekdayText(day: string, lang: Lang): string {
+  return new Date(`${day.slice(0, 10)}T00:00`).toLocaleDateString(lang, { weekday: "short" });
+}
+
+/** "Ayşe Nur Kaya" → "AK" */
+export function initials(name: string): string {
+  const words = name.trim().split(/\s+/);
+  const picked = words.length > 1 ? [words[0]!, words.at(-1)!] : words;
+  return picked.map((x) => x.charAt(0).toLocaleUpperCase("tr")).join("");
+}
+
 export function daysLeft(due: string, today = isoDay()): number {
   return Math.round((Date.parse(due) - Date.parse(today)) / 86_400_000);
 }
