@@ -13,6 +13,7 @@ from meeting_agent import __version__
 from meeting_agent.config import Settings, load_settings
 from meeting_agent.i18n import set_language, t
 from meeting_agent.logging_utils import Timings, setup_logging
+from meeting_agent.power import full_speed, keep_awake
 from meeting_agent.schemas import Transcript
 
 app = typer.Typer(add_completion=False, no_args_is_help=True, help="Offline meeting agent")
@@ -21,6 +22,10 @@ console = Console()
 
 def _settings(ctx: typer.Context) -> Settings:
     return ctx.obj["settings"]
+
+
+# the UI is not listed: it runs all day and blocks sleep only while it works
+LONG_COMMANDS = {"record", "process", "transcribe", "analyze", "benchmark", "eval"}
 
 
 @app.callback()
@@ -35,6 +40,9 @@ def main(
     set_language(settings.ui_language)
     setup_logging(settings.log_level, settings.data_dir / "logs" / "meeting_agent.jsonl")
     ctx.obj = {"settings": settings}
+    full_speed()
+    if ctx.invoked_subcommand in LONG_COMMANDS:
+        ctx.with_resource(keep_awake())
 
 
 @app.command()

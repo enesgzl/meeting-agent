@@ -16,6 +16,7 @@ Windows 11 with an RTX 3050 Ti (4 GB). Those are marked *(observed)*.
 | `analyze/` | `chunking` (time windows), `llm` (Ollama client), `prompts`, `extract` (per-window grounding), `evidence` (fuzzy matching), `reduce` (dedupe, supersede, summary), `analyzer` (orchestration + caches). |
 | `evaluation.py` | Matches action items against ground truth: precision, recall, owner/due accuracy. |
 | `export.py`, `ics.py` | Markdown, JSON and iCalendar output. |
+| `power.py` | Blocks sleep during work and opts out of Windows power throttling. |
 | `store.py` | SQLite (`meetings.db`): tasks, titles, tags and the user's edits. |
 | `dates.py` | Turns spoken due dates into calendar days, without the LLM. |
 | `templates.py` | Meeting types: summary headings and Whisper terms. |
@@ -83,6 +84,17 @@ Whisper and the LLM are never resident at the same time:
 
 `benchmark` runs each model in a fresh subprocess and reports the device-wide NVML peak
 delta. On Windows (WDDM), NVML cannot report per-process usage.
+
+## Power management
+
+`power.py` handles two Windows behaviours that broke long sessions *(observed)*:
+
+- **Sleep.** A laptop with a 5-minute sleep timeout went to standby during a long run, because
+  talking is not keyboard input. A recording now blocks sleep and keeps the screen on. A job
+  blocks sleep only.
+- **Power throttling.** Windows slowed the process down while it ran in the background: the
+  same one-minute clip took 12-15 s instead of 3.6-4.2 s with `medium`. The process opts out.
+  Benchmarks taken without this opt-out are not comparable.
 
 ## Analysis
 

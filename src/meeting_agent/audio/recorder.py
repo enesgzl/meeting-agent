@@ -23,6 +23,7 @@ from meeting_agent.cache import atomic_write_text
 from meeting_agent.config import Settings
 from meeting_agent.i18n import t
 from meeting_agent.logging_utils import get_logger
+from meeting_agent.power import keep_awake
 from meeting_agent.schemas import AudioSegmentInfo, ChannelInfo, SessionMeta
 
 log = get_logger("audio")
@@ -73,6 +74,7 @@ class Recorder:
         self._meta_lock = threading.Lock()
         self._t0 = 0.0
         self.error: BaseException | None = None
+        self._awake = keep_awake(display=True)
 
     # -- lifecycle -------------------------------------------------------------------
 
@@ -120,6 +122,7 @@ class Recorder:
         self._worker.start()
         for s in self._streams.values():
             s.start()
+        self._awake.__enter__()  # until stop(): people talk without touching the keyboard
         log.info(
             "recording started: %s",
             self.session_dir,
@@ -146,6 +149,7 @@ class Recorder:
                 s.stop()
             except Exception as exc:  # device may have vanished
                 log.warning("stream stop failed: %s", exc)
+        self._awake.__exit__(None, None, None)
         self._stop.set()
         if self._worker:
             self._worker.join()

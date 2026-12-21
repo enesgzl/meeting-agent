@@ -217,6 +217,11 @@ Kendi kayıtlarınızla değerlendirme yapmak için: [eval/README.md](eval/READM
   terimleri transkripti ölçülebilir biçimde iyileştirmedi, katılımcı adları ise iyileştirdi.
   Model boyutu daha etkilidir: varsayılan `medium`, `small`'un kaçırdığı cümleleri yakaladı.
   Bilgisayarınız yavaş kalırsa `small` seçin.
+- **Gürültülü odada `large-v3-turbo` deneyin.** RTX 3050 Ti'de, yapay olarak yankı ve gürültü
+  eklenmiş tek bir sentetik Türkçe kayıtta (3 deneme ortalaması) WER 0,15'ten 0,12'ye, daha ağır
+  koşulda 0,37'den 0,31'e indi; RTF 0,058 yerine 0,026 oldu. Gerçek mikrofonla ölçülmedi.
+- **Ekran kayıt boyunca açık kalır:** bilgisayar uykuya geçerse kayıt kesileceği için uyku
+  engellenir. Kapağı kapatmak yine de uyutabilir.
 - **Görev durumu elle değişir:** LLM bir görevin bitip bitmediğini tahmin etmez.
 - **Özet doğrulanmaz:** kararlar ve görevler kanıtla doğrulanır, serbest metin özet
   doğrulanmaz.
@@ -385,6 +390,11 @@ recordings.
   did not measurably improve the transcript; participant names did. If sentences are
   missing, model size matters more: the default `medium` caught sentences that `small`
   missed. Choose `small` if your computer is too slow.
+- **Try `large-v3-turbo` in a noisy room.** On an RTX 3050 Ti, with echo and noise added to one
+  synthetic Turkish recording (mean of 3 runs), WER fell from 0.15 to 0.12, and from 0.37 to 0.31
+  in the harder case; RTF was 0.026 instead of 0.058. Not measured with a real microphone.
+- **The screen stays on while recording.** Sleep would cut the recording, so it is blocked.
+  Closing the lid may still put the computer to sleep.
 - **Task status is set by hand.** The LLM does not guess whether a task is finished.
 - **The summary itself is not grounded.** Decisions and action items are.
 - **The echo filter (speaker bleed into the mic) is heuristic.** Headphones work best.

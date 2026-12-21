@@ -17,6 +17,7 @@ from pathlib import Path
 from meeting_agent.config import Settings
 from meeting_agent.export import write_exports
 from meeting_agent.logging_utils import get_logger
+from meeting_agent.power import keep_awake
 from meeting_agent.schemas import Transcript, WindowAnalysis
 
 log = get_logger("api")
@@ -84,7 +85,8 @@ class Hub:
 
         def run() -> None:
             try:
-                work(job)
+                with keep_awake():
+                    work(job)
                 self.update(job, status="done")
             except JobFailed as exc:
                 log.warning("job %s failed: %s", job.kind, exc)
