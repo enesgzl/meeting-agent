@@ -6,7 +6,7 @@ ui_language = "tr"          # "tr" or "en"
 log_level = "INFO"
 
 [whisper]
-model_size = "small"        # see `meeting-agent benchmark` to choose
+model_size = "medium"       # see `meeting-agent benchmark` to choose
 device = "auto"             # auto | cuda | cpu
 # compute_type = "int8_float16"     # default: int8_float16 on CUDA, int8 on CPU
 language = "tr"

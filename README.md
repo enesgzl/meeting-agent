@@ -93,7 +93,7 @@ ollama pull qwen2.5:3b
 meeting-agent doctor        # Python, GPU, Ollama ve paketleri kontrol eder
 ```
 
-Whisper modeli ilk kullanımda Hugging Face'ten indirilir (`small` yaklaşık 480 MB) ve
+Whisper modeli ilk kullanımda Hugging Face'ten indirilir (varsayılan `medium` yaklaşık 1,5 GB) ve
 önbelleğe alınır. Sonraki açılışlar ağa çıkmadan yerel dosyadan yüklenir. Tamamen
 çevrimdışı çalışmak için modeli bir kez indirdikten sonra `whisper.allow_download = false`
 ayarını yapın.
@@ -207,7 +207,8 @@ Kendi kayıtlarınızla değerlendirme yapmak için: [eval/README.md](eval/READM
   transkriptte yoksa ⚠️ ile işaretlenir.
 - **Terim listesi sınırlı yardımcı olur:** geliştirme sırasında denenen kayıtlarda şablon
   terimleri transkripti ölçülebilir biçimde iyileştirmedi, katılımcı adları ise iyileştirdi.
-  Cümle kaçıyorsa daha büyük bir Whisper modeli (`medium`) daha etkilidir.
+  Model boyutu daha etkilidir: varsayılan `medium`, `small`'un kaçırdığı cümleleri yakaladı.
+  Bilgisayarınız yavaş kalırsa `small` seçin.
 - **Görev durumu elle değişir:** LLM bir görevin bitip bitmediğini tahmin etmez.
 - **Özet doğrulanmaz:** kararlar ve görevler kanıtla doğrulanır, serbest metin özet
   doğrulanmaz.
@@ -355,7 +356,8 @@ recordings.
   model if your GPU allows.
 - **Term lists help little.** In the recordings tried during development, template terms
   did not measurably improve the transcript; participant names did. If sentences are
-  missing, a larger Whisper model (`medium`) helps more.
+  missing, model size matters more: the default `medium` caught sentences that `small`
+  missed. Choose `small` if your computer is too slow.
 - **Task status is set by hand.** The LLM does not guess whether a task is finished.
 - **The summary itself is not grounded.** Decisions and action items are.
 - **The echo filter (speaker bleed into the mic) is heuristic.** Headphones work best.

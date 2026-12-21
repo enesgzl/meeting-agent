@@ -103,7 +103,7 @@ def test_pipeline_cache_invalidated_by_model_change(settings, fake_factory, wav_
         return WhisperTranscriber(settings.whisper, model_factory=fake_factory)
 
     transcribe_file(wav_file, settings, transcriber_factory=make)
-    settings.whisper.model_size = "medium"
+    settings.whisper.model_size = "small"
     _, _, cached = transcribe_file(wav_file, settings, transcriber_factory=make)
     assert cached is False
     assert len(fake_factory.created) == 2

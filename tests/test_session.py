@@ -149,7 +149,7 @@ def test_segment_cache_invalidated_by_model_change(settings, session_dir, fake_f
         return WhisperTranscriber(settings.whisper, model_factory=fake_factory)
 
     build_session_transcript(session_dir, settings, factory=factory)
-    settings.whisper.model_size = "medium"
+    settings.whisper.model_size = "small"
     _, fresh = build_session_transcript(session_dir, settings, factory=factory)
     assert fresh == 4
 
